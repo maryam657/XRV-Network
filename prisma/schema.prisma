@@ -1,0 +1,711 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// 1. User & Authentication
+model User {
+  id                   String           @id @default(uuid())
+  email                String           @unique
+  passwordHash         String
+  fullName             String
+  role                 String           @default("USER") // USER, SELLER_AGENT, AFFILIATE, SUPPORT, ADMIN, SUPER_ADMIN
+  isEmailVerified      Boolean          @default(false)
+  totpSecret           String?
+  isTotpEnabled        Boolean          @default(false)
+  kycStatus            String           @default("NOT_SUBMITTED") // NOT_SUBMITTED, PENDING, APPROVED, REJECTED
+  kycDocumentUrl       String?
+  kycSelfieUrl         String?
+  phone                String?
+  country              String?          @default("Global")
+  
+  // Single-Level Sales Affiliate (Direct Referrer Only)
+  referralCode         String           @unique
+  referredById         String?
+  referrer             User?            @relation("DirectReferral", fields: [referredById], references: [id], onDelete: SetNull)
+  referredUsers        User[]           @relation("DirectReferral")
+
+  // Blockchain Deposit Address (derived from HD wallet)
+  depositAddress       String?          @unique
+  depositAddressIndex  Int?             @unique
+
+  // Relations
+  properties           Property[]       @relation("UserProperties")
+  buyerDeals           Deal[]           @relation("BuyerDeals")
+  sellerDeals          Deal[]           @relation("SellerDeals")
+  ledgerAccounts       LedgerAccount[]
+  earnedCommissions    AffiliateCommission[] @relation("EarnedCommissions")
+  sourceUserCommissions AffiliateCommission[] @relation("SourceUserDeals")
+  withdrawals          WithdrawalRequest[]
+  deposits             DepositRecord[]
+  tradeOrders          TradeOrder[]
+  payoutAccounts       PayoutAccount[]
+  supportTickets       SupportTicket[]
+  activityLogs         ActivityLog[]
+  adminSessions        AdminSession[]
+  adminAuditLogs       AdminAuditLog[]
+  ledgerAdjustmentsTarget  LedgerAdjustment[] @relation("AdjustmentTarget")
+  ledgerAdjustmentsMade    LedgerAdjustment[] @relation("AdjustmentMaker")
+  ledgerAdjustmentsChecked LedgerAdjustment[] @relation("AdjustmentChecker")
+
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+}
+
+// 2. Real Estate Properties
+model Property {
+  id              String            @id @default(uuid())
+  title           String
+  slug            String            @unique
+  description     String
+  category        String            // RESIDENTIAL_PLOT, COMMERCIAL_PLOT, HOUSE_SALE, HOUSE_RENT, PROPERTY_RESALE
+  priceMinor      BigInt            // Integer minor units (e.g. 100,000 USDT = 100000000000 micro-units with 6 decimals)
+  priceDisplay    Float             // Human-readable numerical valuation
+  size            String
+  locationCity    String
+  locationState   String?
+  locationCountry String            @default("Global")
+  address         String?
+  bedrooms        Int?              @default(0)
+  bathrooms       Int?              @default(0)
+  status          String            @default("APPROVED") // DRAFT, PENDING_REVIEW, APPROVED, REJECTED, SOLD, RENTED
+  images          String            // JSON string array of S3 / Unsplash URLs
+  documents       String?           // JSON string array of deeds / inspection docs
+  features        String            // JSON string array of features
+  isFeatured      Boolean           @default(false)
+
+  ownerId         String?
+  owner           User?             @relation("UserProperties", fields: [ownerId], references: [id], onDelete: SetNull)
+  deals           Deal[]
+  inquiries       PropertyInquiry[]
+
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+}
+
+// 3. Real Estate Deal & Escrow Tracking
+model Deal {
+  id                String           @id @default(uuid())
+  dealNumber        String           @unique
+  propertyId        String
+  property          Property         @relation(fields: [propertyId], references: [id])
+  buyerId           String
+  buyer             User             @relation("BuyerDeals", fields: [buyerId], references: [id])
+  sellerId          String
+  seller            User             @relation("SellerDeals", fields: [sellerId], references: [id])
+
+  agreedPriceMinor  BigInt           // Total agreed deal price in minor units
+  platformFeeMinor  BigInt           // Platform service fee in minor units
+  status            String           @default("OFFER_MADE") // OFFER_MADE, OFFER_ACCEPTED, ESCROW_FUNDED, INSPECTION_PERIOD, DEAL_COMPLETED, DISPUTED, CANCELLED_REFUNDED
+  
+  escrowTxHash      String?
+  ledgerTxId        String?
+
+  commissions       AffiliateCommission[]
+
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+}
+
+// 4. Double-Entry Financial Ledger
+model LedgerAccount {
+  id             String            @id @default(uuid())
+  userId         String?
+  user           User?             @relation(fields: [userId], references: [id])
+  accountType    String            // USER_AVAILABLE, USER_LOCKED_ESCROW, USER_PENDING_WITHDRAWAL, PLATFORM_FEES, AFFILIATE_PAYABLE, ESCROW_HOLDING
+  currency       String            @default("USDT")
+  createdAt      DateTime          @default(now())
+
+  entries        LedgerEntry[]
+
+  @@unique([userId, accountType, currency])
+}
+
+model LedgerTransaction {
+  id             String            @id @default(uuid())
+  idempotencyKey String            @unique
+  description    String
+  referenceType  String            // DEPOSIT, WITHDRAWAL, DEAL_ESCROW, DEAL_PAYOUT, COMMISSION
+  referenceId    String?
+  createdAt      DateTime          @default(now())
+
+  entries        LedgerEntry[]
+}
+
+model LedgerEntry {
+  id             String            @id @default(uuid())
+  transactionId  String
+  transaction    LedgerTransaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  accountId      String
+  account        LedgerAccount     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  direction      String            // DEBIT or CREDIT
+  amountMinor    BigInt            // Positive integer minor units
+
+  createdAt      DateTime          @default(now())
+}
+
+// 5. Sales-Based Affiliate Commission (Single-Level ONLY - On Real Completed Deals)
+model AffiliateCommission {
+  id               String          @id @default(uuid())
+  affiliateId      String
+  affiliate        User            @relation("EarnedCommissions", fields: [affiliateId], references: [id])
+  sourceUserId     String
+  sourceUser       User            @relation("SourceUserDeals", fields: [sourceUserId], references: [id])
+  dealId           String
+  deal             Deal            @relation(fields: [dealId], references: [id])
+
+  dealValueMinor   BigInt
+  commissionRate   Float           // e.g. 0.05 (5.0%)
+  commissionMinor  BigInt          // Calculated minor units
+  isPaid           Boolean         @default(false)
+  isReversed       Boolean         @default(false)
+
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+}
+
+// 6. Blockchain Deposits (BSC Testnet USDT)
+model DepositRecord {
+  id             String          @id @default(uuid())
+  userId         String
+  user           User            @relation(fields: [userId], references: [id])
+  txHash         String
+  logIndex       Int
+  fromAddress    String
+  toAddress      String
+  amountMinor    BigInt
+  blockNumber    BigInt
+  confirmations  Int             @default(0)
+  status         String          @default("DETECTED") // DETECTED, CONFIRMING, CREDITED, FAILED
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  @@unique([txHash, logIndex])
+}
+
+// 7. Withdrawals (Maker-Checker & Whitelist)
+model WithdrawalRequest {
+  id               String          @id @default(uuid())
+  userId           String
+  user             User            @relation(fields: [userId], references: [id])
+  destinationAddr  String
+  amountMinor      BigInt
+  feeMinor         BigInt
+  status           String          @default("PENDING_REVIEW") // PENDING_REVIEW, PENDING_MAKER_CHECKER, APPROVED, QUEUED_SIGNING, BROADCASTED, CONFIRMED, REJECTED, FAILED
+  approvedBy1Id    String?
+  approvedBy2Id    String?
+  txHash           String?
+  failureReason    String?
+
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+}
+
+// 8. Support, FAQs & Audits
+model PropertyInquiry {
+  id         String    @id @default(uuid())
+  propertyId String
+  property   Property  @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  userId     String?
+  name       String
+  email      String
+  phone      String?
+  message    String
+  status     String    @default("NEW") // NEW, CONTACTED, RESOLVED
+  createdAt  DateTime  @default(now())
+}
+
+model SupportTicket {
+  id            String    @id @default(uuid())
+  ticketNumber  String    @unique
+  userId        String?
+  user          User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  name          String
+  email         String
+  subject       String
+  message       String
+  priority      String    @default("MEDIUM") // LOW, MEDIUM, HIGH, URGENT
+  status        String    @default("OPEN") // OPEN, IN_PROGRESS, RESOLVED, CLOSED
+  adminResponse String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+}
+
+model Faq {
+  id          String   @id @default(uuid())
+  category    String   // General, Real Estate, Wallet & Ledger, Sales Affiliate, Security
+  question    String
+  answer      String
+  order       Int      @default(0)
+  isPublished Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Announcement {
+  id          String   @id @default(uuid())
+  title       String
+  content     String
+  badge       String   @default("Update")
+  link        String?
+  isPublished Boolean  @default(true)
+  createdAt   DateTime @default(now())
+}
+
+model ActivityLog {
+  id        String   @id @default(uuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action    String
+  details   String?
+  ipAddress String?  @default("127.0.0.1")
+  createdAt DateTime @default(now())
+}
+
+// 9. Trade, Quotes, Payouts & Merchants (Buy & Sell USDT)
+model TradeQuote {
+  id              String      @id @default(uuid())
+  side            String      // BUY or SELL
+  amountUsdtMinor BigInt      // USDT minor units (micro-units with 6 decimals)
+  fiatCurrency    String      @default("PKR")
+  fiatRate        Float       // e.g. 280.0
+  fiatAmountTotal Float       // Total fiat to pay or receive
+  feeMinor        BigInt      // Platform fee in minor units
+  expiresAt       DateTime
+  orders          TradeOrder[]
+  createdAt       DateTime    @default(now())
+}
+
+model TradeOrder {
+  id                String         @id @default(uuid())
+  orderNumber       String         @unique
+  userId            String
+  user              User           @relation(fields: [userId], references: [id])
+  side              String         // BUY or SELL
+  status            String         @default("CREATED") // CREATED, AWAITING_PAYMENT, PAYMENT_MARKED, USDT_LOCKED, AWAITING_PAYOUT, PAYOUT_CONFIRMED, COMPLETED, CANCELLED, EXPIRED, DISPUTED
+  amountUsdtMinor   BigInt
+  fiatCurrency      String         @default("PKR")
+  fiatAmount        Float
+  feeMinor          BigInt
+  rate              Float
+  paymentChannel    String         // BANK_TRANSFER, EASYPAISA, JAZZCASH, DEBIT_CREDIT_CARD
+  payoutAccountId   String?
+  payoutAccount     PayoutAccount? @relation(fields: [payoutAccountId], references: [id], onDelete: SetNull)
+  merchantId        String?
+  merchant          TradeMerchant? @relation(fields: [merchantId], references: [id], onDelete: SetNull)
+  quoteId           String?
+  quote             TradeQuote?    @relation(fields: [quoteId], references: [id], onDelete: SetNull)
+  idempotencyKey    String         @unique
+  paymentProofUrl   String?
+  senderAccountNumber String?      // Bank account number / IBAN
+  senderCashNumber    String?      // JazzCash / EasyPaisa cash mobile number
+  senderCardNumber    String?      // Debit / Credit Card number (masked)
+  senderCardHolder    String?      // Cardholder name
+  notificationPhone   String?      // User mobile number for SMS notifications
+  notificationEmail   String?      // User Gmail / email address for email receipts
+  transferReference   String?      // Bank transaction reference / TID
+  notificationSentAt  DateTime?    // When SMS & Gmail notifications were dispatched
+  ledgerTxId        String?
+  expiresAt         DateTime
+  paidAt            DateTime?
+  completedAt       DateTime?
+  cancelledAt       DateTime?
+  cancelReason      String?
+
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+}
+
+model PayoutAccount {
+  id              String       @id @default(uuid())
+  userId          String
+  user            User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  channel         String       // BANK_TRANSFER, EASYPAISA, JAZZCASH
+  accountTitle    String
+  accountNumber   String       // IBAN or Mobile Account Number
+  bankName        String?
+  isDefault       Boolean      @default(false)
+  orders          TradeOrder[]
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+}
+
+model TradeMerchant {
+  id              String       @id @default(uuid())
+  name            String
+  completionRate  Float        @default(99.4)
+  totalOrders     Int          @default(1420)
+  minLimitMinor   BigInt       @default(2800000000)   // 10,000 PKR approx
+  maxLimitMinor   BigInt       @default(280000000000)  // 1,000,000 PKR approx
+  channels        String       // JSON string array of channels
+  fiatRateBuy     Float        @default(280.5)
+  fiatRateSell    Float        @default(279.8)
+  isActive        Boolean      @default(true)
+  orders          TradeOrder[]
+  createdAt       DateTime     @default(now())
+}
+
+model TradeSetting {
+  id                  String   @id @default("global_trade_settings")
+  usdtPkrRate         Float    @default(280.0)
+  usdtUsdRate         Float    @default(1.0)
+  usdtEurRate         Float    @default(0.92)
+  minBuyUsdtMinor     BigInt   @default(10000000)      // 10 USDT
+  maxBuyUsdtMinor     BigInt   @default(50000000000)   // 50,000 USDT
+  minSellUsdtMinor    BigInt   @default(10000000)      // 10 USDT
+  maxSellUsdtMinor    BigInt   @default(25000000000)   // 25,000 USDT
+  feePercentage       Float    @default(0.5)           // 0.5% fee
+  userProfitPercentage Float   @default(1.5)           // User Profit Percentage (e.g. 1.5% daily profit/reward)
+  profitDistributionActive Boolean @default(true)      // Whether user profit distribution is enabled
+  lastProfitDistributedAt DateTime?                    // Last time profit distribution ran
+  profitNotes         String?                          // Admin policy or note for current profit rate
+  quoteTimeoutSeconds Int      @default(60)            // 60-second quote validity
+  orderTimeoutMinutes Int      @default(15)            // 15-minute payment window
+  isTradingEnabled    Boolean  @default(true)
+  updatedAt           DateTime @updatedAt
+}
+
+// 10. Enterprise Admin, RBAC, Sessions & Audit Trail
+model AdminSession {
+  id           String   @id @default(uuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sessionToken String   @unique
+  ipAddress    String   @default("127.0.0.1")
+  userAgent    String?
+  deviceType   String   @default("Desktop")
+  lastActiveAt DateTime @default(now())
+  expiresAt    DateTime
+  isRevoked    Boolean  @default(false)
+  createdAt    DateTime @default(now())
+}
+
+model AdminAuditLog {
+  id             String   @id @default(uuid())
+  adminId        String
+  admin          User     @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  action         String   // e.g. USER_SUSPENDED, WITHDRAWAL_APPROVED_MAKER, KILL_SWITCH_ENGAGED, 2FA_RESET
+  targetResource String   // e.g. USER, DEAL, WITHDRAWAL, LEDGER_ADJUSTMENT, SETTINGS
+  targetId       String
+  reason         String
+  ipAddress      String   @default("127.0.0.1")
+  beforeState    String?  // JSON serialized before state
+  afterState     String?  // JSON serialized after state
+  createdAt      DateTime @default(now())
+}
+
+model LedgerAdjustment {
+  id              String   @id @default(uuid())
+  targetUserId    String
+  targetUser      User     @relation("AdjustmentTarget", fields: [targetUserId], references: [id])
+  targetAccountId String
+  amountMinor     BigInt
+  direction       String   // CREDIT or DEBIT
+  reason          String
+  makerAdminId    String
+  makerAdmin      User     @relation("AdjustmentMaker", fields: [makerAdminId], references: [id])
+  checkerAdminId  String?
+  checkerAdmin    User?    @relation("AdjustmentChecker", fields: [checkerAdminId], references: [id])
+  status          String   @default("PENDING_APPROVAL") // PENDING_APPROVAL, APPROVED_EXECUTED, REJECTED
+  idempotencyKey  String   @unique
+  ledgerTxId      String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model SystemKillSwitch {
+  id                        String   @id @default("global_kill_switches")
+  withdrawalsPaused         Boolean  @default(false)
+  depositsPaused            Boolean  @default(false)
+  tradeOrdersPaused         Boolean  @default(false)
+  listingsSubmissionPaused  Boolean  @default(false)
+  maintenanceMode           Boolean  @default(false)
+  updatedByAdminId          String?
+  updatedAt                 DateTime @updatedAt
+}
+
+model XrvRateSetting {
+  id                   String    @id @default("xrv_rate_config")
+  rateUsdtMinor        BigInt    @default(1000000) // Default 1.000000 USDT per XRV
+  scheduledRateMinor   BigInt?
+  effectiveAt          DateTime?
+  noticeHours          Int       @default(24)
+  lastUpdatedByAdminId String?
+  updatedAt            DateTime  @updatedAt
+}
+
+model KycDocumentAccessLog {
+  id           String   @id @default(uuid())
+  adminId      String
+  targetUserId String
+  documentType String   // ID_DOCUMENT, SELFIE
+  ipAddress    String   @default("127.0.0.1")
+  createdAt    DateTime @default(now())
+}
+
+model AdminInvite {
+  id               String   @id @default(uuid())
+  email            String   @unique
+  role             String   // ADMIN, FINANCE_ADMIN, KYC_REVIEWER, LISTING_MODERATOR, SUPPORT_AGENT
+  invitedByAdminId String
+  inviteToken      String   @unique
+  expiresAt        DateTime
+  isAccepted       Boolean  @default(false)
+  createdAt        DateTime @default(now())
+}
+
+
+// ==========================================
+// USER CRM MODULE MODELS
+// ==========================================
+
+// 1. Visitor & Session Tracking
+model CrmVisitor {
+  id              String             @id @default(uuid())
+  anonymousToken  String             @unique // Stored in client cookie/localStorage
+  userId          String?
+  ipAddress       String             @default("127.0.0.1")
+  country         String             @default("Global")
+  city            String?
+  userAgent       String?
+  deviceType      String             @default("desktop") // desktop, mobile, tablet
+  browser         String?
+  os              String?
+  referrer        String?
+  utmSource       String?
+  utmMedium       String?
+  utmCampaign     String?
+  landingPage     String?
+  firstSeenAt     DateTime           @default(now())
+  lastSeenAt      DateTime           @default(now())
+  sessions        CrmVisitorSession[]
+
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+}
+
+model CrmVisitorSession {
+  id              String             @id @default(uuid())
+  visitorId       String
+  visitor         CrmVisitor         @relation(fields: [visitorId], references: [id], onDelete: Cascade)
+  userId          String?
+  startedAt       DateTime           @default(now())
+  endedAt         DateTime?
+  durationSeconds Int                @default(0)
+  events          CrmPageEvent[]
+}
+
+model CrmPageEvent {
+  id              String             @id @default(uuid())
+  sessionId       String
+  session         CrmVisitorSession  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  path            String             // e.g. /marketplace, /trade/buy, /properties/123
+  title           String?
+  referrer        String?
+  timestamp       DateTime           @default(now())
+}
+
+// 2. Multi-Accounting, Device & Network Fingerprints
+model UserDeviceFingerprint {
+  id              String             @id @default(uuid())
+  userId          String
+  deviceHash      String             // Hash of browser attributes / hardware canvas
+  deviceType      String             @default("desktop")
+  browser         String?
+  os              String?
+  lastUsedIp      String
+  firstSeenAt     DateTime           @default(now())
+  lastSeenAt      DateTime           @default(now())
+  isBlocked       Boolean            @default(false)
+  blockReason     String?
+}
+
+model UserIpRecord {
+  id              String             @id @default(uuid())
+  userId          String
+  ipAddress       String
+  country         String             @default("Global")
+  city            String?
+  isProxyOrVpn    Boolean            @default(false)
+  firstSeenAt     DateTime           @default(now())
+  lastSeenAt      DateTime           @default(now())
+  isBlocked       Boolean            @default(false)
+  blockReason     String?
+}
+
+// 3. User Restrictions, Blocks & Appeals
+model UserRestriction {
+  id              String             @id @default(uuid())
+  userId          String
+  type            String             // WARN, RESTRICT_BUY, RESTRICT_SELL, RESTRICT_TRADING_ALL, RESTRICT_DEPOSITS, RESTRICT_WITHDRAWALS, SUSPEND, BLOCK
+  isActive        Boolean            @default(true)
+  reason          String             // Mandatory explanation
+  internalNote    String?
+  userNotice      String?            // Message displayed to user
+  expiresAt       DateTime?          // Optional expiry (null = indefinite)
+  issuedByAdminId String
+  liftedByAdminId String?
+  liftedAt        DateTime?
+  liftReason      String?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+}
+
+model BlockedEntity {
+  id              String             @id @default(uuid())
+  entityType      String             // IP, DEVICE_HASH, PAYOUT_ACCOUNT, EMAIL_DOMAIN
+  entityValue     String             // Value blocked
+  reason          String
+  issuedByAdminId String
+  createdAt       DateTime           @default(now())
+}
+
+model UserAppeal {
+  id              String             @id @default(uuid())
+  userId          String
+  restrictionId   String?
+  subject         String
+  explanation     String
+  status          String             @default("PENDING") // PENDING, UNDER_REVIEW, APPROVED_LIFTED, REJECTED
+  reviewerAdminId String?
+  reviewNote      String?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+}
+
+// 4. Notes, Tasks, Tags & Segments
+model CrmNote {
+  id              String             @id @default(uuid())
+  userId          String
+  adminId         String
+  adminName       String
+  content         String
+  isPinned        Boolean            @default(false)
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+}
+
+model CrmTask {
+  id              String             @id @default(uuid())
+  userId          String
+  title           String
+  description     String?
+  assigneeAdminId String
+  assigneeName    String             @default("Admin")
+  priority        String             @default("MEDIUM") // LOW, MEDIUM, HIGH, URGENT
+  dueDate         DateTime?
+  isCompleted     Boolean            @default(false)
+  completedAt     DateTime?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+}
+
+model CrmTag {
+  id              String             @id @default(uuid())
+  name            String             @unique
+  color           String             @default("blue") // blue, red, green, purple, yellow, orange
+  description     String?
+  isAutomated     Boolean            @default(false)
+  ruleDefinition  String?            // JSON rule if automated
+  createdAt       DateTime           @default(now())
+}
+
+model CrmUserTagAssignment {
+  id              String             @id @default(uuid())
+  userId          String
+  tagId           String
+  assignedByAdminId String?
+  assignedAt      DateTime           @default(now())
+
+  @@unique([userId, tagId])
+}
+
+model CrmSegment {
+  id              String             @id @default(uuid())
+  name            String
+  description     String?
+  filterCriteria  String             // JSON string storing filters
+  createdByAdminId String
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+}
+
+// 5. Risk Scoring & Cookie Consent Records
+model CrmRiskScore {
+  id              String             @id @default(uuid())
+  userId          String             @unique
+  score           Int                @default(0) // 0 to 100
+  riskBand        String             @default("LOW") // LOW, MEDIUM, HIGH
+  signalFlags     String             // JSON array of detected signals with points
+  calculatedAt    DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+}
+
+model CrmConsentRecord {
+  id              String             @id @default(uuid())
+  visitorToken    String
+  userId          String?
+  analyticsAllowed Boolean           @default(true)
+  marketingAllowed Boolean           @default(false)
+  ipAddress       String
+  timestamp       DateTime           @default(now())
+}
+
+// 6. CRM Email Campaigns, Preferences & Idempotent Deliveries
+model CrmEmailPreference {
+  id               String   @id @default(uuid())
+  userId           String   @unique
+  marketingOptIn   Boolean  @default(true)
+  isUnsubscribed   Boolean  @default(false)
+  isBounced        Boolean  @default(false)
+  unsubscribeToken String   @unique @default(uuid())
+  updatedAt        DateTime @updatedAt
+}
+
+model CrmEmailCampaign {
+  id                String             @id @default(uuid())
+  subject           String
+  bodyHtml          String
+  fromName          String             @default("XRV Network")
+  fromEmail         String             @default("support@xrvnetwork.com")
+  replyTo           String             @default("support@xrvnetwork.com")
+  ctaText           String?
+  ctaUrl            String?
+  fallbackFirstName String             @default("there")
+  targetType        String             @default("ALL") // SINGLE, SELECTED, SEGMENT, ALL
+  segmentId         String?
+  status            String             @default("DRAFT") // DRAFT, SCHEDULED, PENDING_APPROVAL, SENDING, SENT, FAILED
+  requiresApproval  Boolean            @default(false)
+  scheduledAt       DateTime?
+  recipientCount    Int                @default(0)
+  sentCount         Int                @default(0)
+  skippedCount      Int                @default(0)
+  failedCount       Int                @default(0)
+  openedCount       Int                @default(0)
+  clickedCount      Int                @default(0)
+  createdByAdminId  String
+  approvedByAdminId String?
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  deliveries        CrmEmailDelivery[]
+}
+
+model CrmEmailDelivery {
+  id           String           @id @default(uuid())
+  campaignId   String
+  campaign     CrmEmailCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  userId       String
+  email        String
+  status       String           @default("QUEUED") // QUEUED, SENT, SKIPPED, FAILED, OPENED, CLICKED
+  skipReason   String?          // OPTED_OUT, UNSUBSCRIBED, BOUNCED, BLOCKED, UNVERIFIED
+  attempts     Int              @default(0)
+  errorMessage String?
+  sentAt       DateTime?
+  createdAt    DateTime         @default(now())
+
+  @@unique([campaignId, userId])
+}

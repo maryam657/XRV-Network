@@ -1,0 +1,61 @@
+{
+  "name": "XRV Network — Real Estate & USDT Exchange",
+  "short_name": "XRV Network",
+  "description": "Multi-Opportunity Real Estate Marketplace, USDT/XRV Wallet & P2P Trading Desk",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#060913",
+  "theme_color": "#060913",
+  "orientation": "any",
+  "categories": ["finance", "business"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Buy & Sell USDT",
+      "short_name": "Trade USDT",
+      "description": "Open the P2P USDT Buy/Sell Trading Desk",
+      "url": "/funds/trade",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Real Estate Marketplace",
+      "short_name": "Properties",
+      "description": "Browse verified real estate opportunities",
+      "url": "/real-estate",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "My Wallet & Orders",
+      "short_name": "Wallet",
+      "description": "Check USDT/XRV wallet balances and orders",
+      "url": "/dashboard",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    }
+  ]
+}
