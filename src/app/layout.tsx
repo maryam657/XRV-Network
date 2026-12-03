@@ -57,7 +57,7 @@ export default function RootLayout({
         <CookieConsentBanner />
         <PwaInstallPrompt />
         <Navbar />
-        <main id="main-content" className="flex-1 pt-20 pb-20 md:pb-0">
+        <main id="main-content" className="flex-1 pt-20 pb-20 md:pb-0 overflow-x-clip">
           {children}
         </main>
         <MobileBottomNav />

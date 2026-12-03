@@ -40,7 +40,10 @@ async function runTests() {
     assert(css.includes("env(safe-area-inset-bottom"), "Missing safe-area-inset-bottom");
     assert(css.includes("font-size: 16px !important"), "Missing mobile 16px input anti-zoom rule");
     assert(css.includes("min-height: 44px"), "Missing 44px tap-target rule");
-    assert(css.includes("overflow-x: hidden"), "Missing overflow-x: hidden prevention");
+    assert(
+      css.includes("overflow-x: clip") || css.includes("overflow-x: hidden"),
+      "Missing horizontal overflow prevention"
+    );
     assert(css.includes("prefers-reduced-motion"), "Missing prefers-reduced-motion accessibility rule");
     assert(css.includes("html.light"), "Missing light theme CSS overrides");
     assert(css.includes('[dir="rtl"]'), "Missing RTL direction styling");
