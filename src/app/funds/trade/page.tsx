@@ -102,6 +102,20 @@ function TradeDeskContent() {
   const [error, setError] = useState<string>("");
   const [copied, setCopied] = useState<boolean>(false);
 
+  // Live official bank/wallet receiving details loaded from Admin Panel
+  const [buyDestinations, setBuyDestinations] = useState(BUY_PAYMENT_DESTINATIONS);
+
+  useEffect(() => {
+    fetch("/api/settings/payment-details")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.destinations) {
+          setBuyDestinations(data.destinations);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
   // Sell confirmation modal
   const [showConfirmModal, setShowConfirmModal] = useState<boolean>(false);
 
@@ -299,7 +313,7 @@ function TradeDeskContent() {
     }
   };
 
-  const currentBuyDest = BUY_PAYMENT_DESTINATIONS[paymentChannel] || BUY_PAYMENT_DESTINATIONS.BANK_TRANSFER;
+  const currentBuyDest = buyDestinations[paymentChannel] || buyDestinations.BANK_TRANSFER;
 
   // Real-time calculation fallback so fiat is NEVER 0.00 while typing
   const estimatedRate = fiatCurrency === "PKR" ? 280 : fiatCurrency === "EUR" ? 0.92 : 1.0;

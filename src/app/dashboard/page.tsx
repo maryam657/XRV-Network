@@ -146,13 +146,21 @@ export default function DashboardOverviewPage() {
         </div>
 
         {/* STEP 2: PROMINENT "ADD FUNDS" ACTION BAR */}
-        <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <Link
+            href="/funds/deposit"
+            className="py-4 px-5 rounded-2xl bg-gradient-to-r from-emerald-400 to-emerald-500 hover:from-emerald-300 hover:to-emerald-400 text-black font-extrabold text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-xl shadow-emerald-500/20 transition transform hover:-translate-y-0.5"
+          >
+            <PlusCircle className="w-5 h-5 shrink-0" />
+            <span>Auto Deposit (Crypto)</span>
+          </Link>
+
           <Link
             href="/funds/add"
-            className="sm:col-span-2 py-4 px-6 rounded-2xl bg-amber-400 hover:bg-amber-300 text-black font-extrabold text-sm uppercase tracking-wider flex items-center justify-center gap-2 shadow-xl shadow-amber-400/25 transition transform hover:-translate-y-0.5"
+            className="py-4 px-5 rounded-2xl bg-amber-400 hover:bg-amber-300 text-black font-extrabold text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-xl shadow-amber-400/25 transition transform hover:-translate-y-0.5"
           >
-            <PlusCircle className="w-5 h-5" />
-            <span>Add Funds (Buy USDT)</span>
+            <PlusCircle className="w-5 h-5 shrink-0" />
+            <span>Buy USDT (PKR)</span>
           </Link>
 
           <Link

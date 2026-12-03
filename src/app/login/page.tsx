@@ -50,8 +50,12 @@ export default function LoginPage() {
         return;
       }
 
-      // Successful authentication: redirect based on role
-      if (data.user?.role === "ADMIN") {
+      // Successful authentication: respect ?redirect= param or route by role
+      const urlParams = new URLSearchParams(window.location.search);
+      const redirectTo = urlParams.get("redirect");
+      if (redirectTo && redirectTo.startsWith("/") && !redirectTo.startsWith("//")) {
+        window.location.href = redirectTo;
+      } else if (data.user?.role === "ADMIN" || data.user?.role === "SUPER_ADMIN") {
         window.location.href = "/admin";
       } else {
         window.location.href = "/dashboard";
@@ -61,12 +65,6 @@ export default function LoginPage() {
     } finally {
       setLoading(false);
     }
-  };
-
-  const handleQuickFill = (accEmail: string, accPass: string) => {
-    setEmail(accEmail);
-    setPassword(accPass);
-    setError("");
   };
 
   return (
@@ -222,37 +220,18 @@ export default function LoginPage() {
             </form>
           )}
 
-          {/* Quick Demo Accounts for Immediate Testing */}
-          <div className="mt-6 pt-5 border-t border-slate-800">
-            <span className="text-[10px] text-slate-400 font-semibold uppercase tracking-wider block mb-2.5 text-center">
-              Quick Test Credentials (Mock Seeded):
-            </span>
-            <div className="grid grid-cols-3 gap-1.5 text-[10px]">
-              <button
-                type="button"
-                onClick={() => handleQuickFill("maryamrafique211@gmail.com", "DemoPass123!")}
-                className="py-1.5 px-2 rounded-lg bg-purple-500/10 hover:bg-purple-500/20 border border-purple-500/30 text-purple-300 font-semibold truncate transition text-center"
-                title="Maryam Admin"
-              >
-                Maryam (Admin)
-              </button>
-              <button
-                type="button"
-                onClick={() => handleQuickFill("admin@xrvnetwork.com", "AdminSecure2025!")}
-                className="py-1.5 px-2 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-300 font-semibold truncate transition text-center"
-                title="System Admin"
-              >
-                Sys Admin
-              </button>
-              <button
-                type="button"
-                onClick={() => handleQuickFill("alex@xrvnetwork.com", "DemoPass123!")}
-                className="py-1.5 px-2 rounded-lg bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/30 text-brand-sky font-semibold truncate transition text-center"
-                title="Demo Broker"
-              >
-                Alex (Broker)
-              </button>
-            </div>
+          {/* New User Registration Link */}
+          <div className="mt-6 pt-5 border-t border-slate-800 text-center space-y-2">
+            <p className="text-xs text-slate-400">
+              New to XRV Network?{" "}
+              <Link href="/register" className="text-amber-400 font-bold hover:underline">
+                Create an Account
+              </Link>
+            </p>
+            <p className="text-[11px] text-slate-500 flex items-center justify-center gap-1.5">
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+              <span>Protected with encrypted sessions & optional 2FA</span>
+            </p>
           </div>
         </div>
 

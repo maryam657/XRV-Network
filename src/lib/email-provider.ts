@@ -1,3 +1,4 @@
+import nodemailer from "nodemailer";
 import { prisma } from "./prisma";
 
 export interface EmailMessage {
@@ -37,17 +38,20 @@ export class MockEmailProvider implements EmailProvider {
 }
 
 /**
- * Env-Configured SMTP / HTTP Relay Adapter (Brevo / SendGrid / Amazon SES)
+ * Real SMTP Adapter powered by Nodemailer
+ * Works with Hostinger, Zoho Mail, Brevo SMTP, SendGrid SMTP, cPanel Webmail, Amazon SES, or Gmail App Password.
  * Reads credentials strictly from process.env (never hardcoded).
  */
 export class SmtpEmailProvider implements EmailProvider {
   public name = "smtp";
 
   async send(message: EmailMessage): Promise<EmailSendResult> {
-    const host = process.env.SMTP_HOST;
-    const user = process.env.SMTP_USER;
-    const pass = process.env.SMTP_PASS;
-    const webhookUrl = process.env.SMTP_RELAY_WEBHOOK_URL;
+    const host = (process.env.SMTP_HOST || "").trim();
+    const port = Number(process.env.SMTP_PORT || 587);
+    const secure =
+      process.env.SMTP_SECURE === "true" || port === 465;
+    const user = (process.env.SMTP_USER || "").trim();
+    const pass = (process.env.SMTP_PASS || "").trim();
 
     if (!host || !user || !pass) {
       return {
@@ -56,37 +60,227 @@ export class SmtpEmailProvider implements EmailProvider {
       };
     }
 
-    if (webhookUrl) {
-      try {
-        const res = await fetch(webhookUrl, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${pass}`,
-          },
-          body: JSON.stringify(message),
-        });
-        if (!res.ok) {
-          return { ok: false, error: `Relay responded HTTP ${res.status}` };
-        }
-        return { ok: true, messageId: `smtp_relay_${Date.now()}` };
-      } catch (err: any) {
-        return { ok: false, error: err?.message || "SMTP relay dispatch failed" };
-      }
+    try {
+      const transporter = nodemailer.createTransport({
+        host,
+        port,
+        secure,
+        auth: { user, pass },
+      });
+
+      const info = await transporter.sendMail({
+        from: `"${message.fromName}" <${message.fromEmail}>`,
+        to: message.to,
+        replyTo: message.replyTo || message.fromEmail,
+        subject: message.subject,
+        html: message.html,
+      });
+
+      return { ok: true, messageId: info.messageId || `smtp_${Date.now()}` };
+    } catch (err: any) {
+      return { ok: false, error: err?.message || "SMTP email dispatch failed" };
+    }
+  }
+}
+
+/**
+ * Resend HTTP API Adapter (https://resend.com)
+ */
+export class ResendEmailProvider implements EmailProvider {
+  public name = "resend";
+
+  async send(message: EmailMessage): Promise<EmailSendResult> {
+    const apiKey = (process.env.RESEND_API_KEY || "").trim();
+    if (!apiKey) {
+      return { ok: false, error: "RESEND_API_KEY is missing in .env." };
     }
 
-    return {
-      ok: false,
-      error: "SMTP adapter configured without SMTP_RELAY_WEBHOOK_URL transport.",
-    };
+    try {
+      const res = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          from: `${message.fromName} <${message.fromEmail}>`,
+          to: [message.to],
+          reply_to: message.replyTo || message.fromEmail,
+          subject: message.subject,
+          html: message.html,
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        return { ok: false, error: data?.message || `Resend HTTP ${res.status}` };
+      }
+
+      return { ok: true, messageId: data?.id || `resend_${Date.now()}` };
+    } catch (err: any) {
+      return { ok: false, error: err?.message || "Resend dispatch failed" };
+    }
+  }
+}
+
+/**
+ * Brevo (formerly Sendinblue) HTTP API Adapter (https://brevo.com)
+ */
+export class BrevoEmailProvider implements EmailProvider {
+  public name = "brevo";
+
+  async send(message: EmailMessage): Promise<EmailSendResult> {
+    const apiKey = (process.env.BREVO_API_KEY || "").trim();
+    if (!apiKey) {
+      return { ok: false, error: "BREVO_API_KEY is missing in .env." };
+    }
+
+    try {
+      const res = await fetch("https://api.brevo.com/v3/smtp/email", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "api-key": apiKey,
+        },
+        body: JSON.stringify({
+          sender: { name: message.fromName, email: message.fromEmail },
+          to: [{ email: message.to }],
+          replyTo: { email: message.replyTo || message.fromEmail },
+          subject: message.subject,
+          htmlContent: message.html,
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        return { ok: false, error: data?.message || `Brevo HTTP ${res.status}` };
+      }
+
+      return { ok: true, messageId: data?.messageId || `brevo_${Date.now()}` };
+    } catch (err: any) {
+      return { ok: false, error: err?.message || "Brevo dispatch failed" };
+    }
   }
 }
 
 export function getEmailProvider(): EmailProvider {
-  if (process.env.EMAIL_PROVIDER === "smtp") {
-    return new SmtpEmailProvider();
-  }
+  const mode = (process.env.EMAIL_PROVIDER || "mock").toLowerCase().trim();
+  if (mode === "smtp") return new SmtpEmailProvider();
+  if (mode === "resend") return new ResendEmailProvider();
+  if (mode === "brevo") return new BrevoEmailProvider();
   return new MockEmailProvider();
+}
+
+export function getEmailConfigStatus() {
+  const provider = (process.env.EMAIL_PROVIDER || "mock").toLowerCase().trim();
+  const fromName = (process.env.EMAIL_FROM_NAME || "XRV Network").trim();
+  const fromEmail = (process.env.EMAIL_FROM_ADDRESS || "support@xrvnetwork.com").trim();
+  const replyTo = (process.env.EMAIL_REPLY_TO || fromEmail).trim();
+
+  let configured = false;
+  if (provider === "smtp") {
+    configured = Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
+  } else if (provider === "resend") {
+    configured = Boolean(process.env.RESEND_API_KEY);
+  } else if (provider === "brevo") {
+    configured = Boolean(process.env.BREVO_API_KEY);
+  }
+
+  return {
+    provider,
+    isLive: provider !== "mock" && configured,
+    configured,
+    fromName,
+    fromEmail,
+    replyTo,
+  };
+}
+
+export async function sendTransactionalEmail(params: {
+  to: string;
+  subject: string;
+  html: string;
+}): Promise<EmailSendResult> {
+  const cfg = getEmailConfigStatus();
+  const provider = getEmailProvider();
+  return provider.send({
+    to: params.to,
+    fromName: cfg.fromName,
+    fromEmail: cfg.fromEmail,
+    replyTo: cfg.replyTo,
+    subject: params.subject,
+    html: params.html,
+  });
+}
+
+export function renderWelcomeEmailHtml(params: {
+  fullName: string;
+  referralCode: string;
+  baseUrl?: string;
+}): string {
+  const baseUrl = (params.baseUrl || process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000").replace(/\/+$/, "");
+  return `<!DOCTYPE html>
+<html lang="en"><body style="margin:0;padding:24px;background:#0b0e11;font-family:Arial,sans-serif;color:#e2e8f0;">
+  <div style="max-width:560px;margin:0 auto;background:#181a20;border:1px solid #2b313a;border-radius:16px;overflow:hidden;">
+    <div style="padding:24px;background:linear-gradient(135deg,#1d4ed8,#7c3aed);color:#fff;">
+      <h1 style="margin:0;font-size:20px;">Welcome to XRV Network</h1>
+      <p style="margin:6px 0 0;font-size:13px;opacity:0.9;">Digital & Real Estate Ecosystem</p>
+    </div>
+    <div style="padding:24px;font-size:14px;line-height:1.6;">
+      <p>Hi <strong>${params.fullName}</strong>,</p>
+      <p>Your XRV Network account is ready! You can now sign in to access your USDT wallet, real estate marketplace, and affiliate referral link.</p>
+      <p style="background:#0b0e11;border:1px solid #2b313a;border-radius:10px;padding:12px;font-family:monospace;">
+        Your Referral Code: <strong style="color:#fbbf24;">${params.referralCode}</strong>
+      </p>
+      <p style="text-align:center;margin:24px 0;">
+        <a href="${baseUrl}/dashboard" style="display:inline-block;padding:12px 24px;background:#fbbf24;color:#0b0e11;font-weight:700;text-decoration:none;border-radius:10px;">Open Your Dashboard</a>
+      </p>
+      <p style="font-size:11px;color:#94a3b8;border-top:1px solid #2b313a;padding-top:14px;">
+        Digital asset prices can change. No profit is promised.
+      </p>
+    </div>
+  </div>
+</body></html>`;
+}
+
+export function renderPasswordResetEmailHtml(params: {
+  fullName: string;
+  resetUrl: string;
+}): string {
+  return `<!DOCTYPE html>
+<html lang="en"><body style="margin:0;padding:24px;background:#0b0e11;font-family:Arial,sans-serif;color:#e2e8f0;">
+  <div style="max-width:560px;margin:0 auto;background:#181a20;border:1px solid #2b313a;border-radius:16px;overflow:hidden;">
+    <div style="padding:24px;background:#1e2329;border-bottom:1px solid #2b313a;">
+      <h1 style="margin:0;font-size:18px;color:#fbbf24;">Reset Your XRV Network Password</h1>
+    </div>
+    <div style="padding:24px;font-size:14px;line-height:1.6;">
+      <p>Hi <strong>${params.fullName}</strong>,</p>
+      <p>We received a request to reset the password on your XRV Network account. Click the button below within <strong>30 minutes</strong> to choose a new password:</p>
+      <p style="text-align:center;margin:24px 0;">
+        <a href="${params.resetUrl}" style="display:inline-block;padding:12px 26px;background:#fbbf24;color:#0b0e11;font-weight:700;text-decoration:none;border-radius:10px;">Reset Password</a>
+      </p>
+      <p style="font-size:12px;color:#94a3b8;word-break:break-all;">Or copy this link: ${params.resetUrl}</p>
+      <p style="font-size:12px;color:#94a3b8;">If you did not request a password reset, you can safely ignore this email.</p>
+    </div>
+  </div>
+</body></html>`;
+}
+
+export function renderAdminOtpEmailHtml(params: {
+  fullName: string;
+  otpCode: string;
+}): string {
+  return `<!DOCTYPE html>
+<html lang="en"><body style="margin:0;padding:24px;background:#0b0e11;font-family:Arial,sans-serif;color:#e2e8f0;">
+  <div style="max-width:520px;margin:0 auto;background:#181a20;border:1px solid #2b313a;border-radius:16px;padding:24px;">
+    <h2 style="margin:0 0 12px;color:#fbbf24;">XRV Admin Verification Code</h2>
+    <p style="font-size:14px;">Hi ${params.fullName}, use this one-time 6-digit code to finish signing in to the XRV Admin Panel (expires in 5 minutes):</p>
+    <div style="margin:20px 0;padding:16px;background:#0b0e11;border:1px solid #fbbf24;border-radius:12px;text-align:center;font-size:32px;letter-spacing:10px;font-weight:900;color:#fbbf24;font-family:monospace;">
+      ${params.otpCode}
+    </div>
+    <p style="font-size:12px;color:#94a3b8;">Never share this code with anyone.</p>
+  </div>
+</body></html>`;
 }
 
 const PERSONAL_WEBMAIL_DOMAINS = [

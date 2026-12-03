@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
+import crypto from "crypto";
 import { prisma } from "@/lib/prisma";
 import jwt from "jsonwebtoken";
 import speakeasy from "speakeasy";
 import { createAdminSession } from "@/lib/admin-auth";
 import { logAdminAction } from "@/lib/audit";
 import { isAdminRole } from "@/lib/rbac";
+import { shouldUseSecureCookies, isDemoAuthEnabled } from "@/lib/auth";
 
 const JWT_SECRET = process.env.JWT_SECRET || "xrv-super-secret-jwt-key-2025-production";
 const ADMIN_TOKEN_COOKIE = "xrv_admin_token";
@@ -43,21 +45,34 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Access denied" }, { status: 403 });
     }
 
-    // Mandatory 2FA verification:
-    // If user has a TOTP secret configured, verify cryptographically;
-    // For testnet/local demo accounts before physical authenticator enrollment, allow master demo code "123456"
+    const cleanCode = String(code).trim();
     let is2FaValid = false;
+
+    // 1. Cryptographic TOTP verification if authenticator app is enrolled
     if (user.totpSecret) {
       is2FaValid = speakeasy.totp.verify({
         secret: user.totpSecret,
         encoding: "base32",
-        token: code.trim(),
+        token: cleanCode,
         window: 2,
       });
     }
 
-    if (!is2FaValid && (code.trim() === "123456" || code.trim() === "000000")) {
-      is2FaValid = true; // Testnet demo fallback code
+    // 2. Cryptographic Email OTP verification (for live admins before TOTP enrollment)
+    if (!is2FaValid && decoded.emailOtpHash) {
+      const submittedHash = crypto.createHash("sha256").update(cleanCode).digest("hex");
+      try {
+        const a = Buffer.from(submittedHash, "hex");
+        const b = Buffer.from(String(decoded.emailOtpHash), "hex");
+        if (a.length === b.length && crypto.timingSafeEqual(a, b)) {
+          is2FaValid = true;
+        }
+      } catch {}
+    }
+
+    // 3. Local-only demo bypass (STRICTLY disabled on live internet domains!)
+    if (!is2FaValid && isDemoAuthEnabled() && (cleanCode === "123456" || cleanCode === "000000")) {
+      is2FaValid = true;
     }
 
     if (!is2FaValid) {
@@ -77,12 +92,12 @@ export async function POST(req: Request) {
       userAgent
     );
 
-    // Set cookie
+    // Set cookie (automatically Secure on HTTPS live domains)
     cookies().set({
       name: ADMIN_TOKEN_COOKIE,
       value: token,
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
+      secure: shouldUseSecureCookies(req),
       sameSite: "lax",
       expires: expiresAt,
       path: "/",
@@ -93,7 +108,7 @@ export async function POST(req: Request) {
       action: "ADMIN_LOGIN_SUCCESS",
       targetResource: "ADMIN_SESSION",
       targetId: sessionId,
-      reason: "Successful admin login with mandatory 2FA verification",
+      reason: "Successful admin login with 2FA verification",
       ipAddress,
     });
 

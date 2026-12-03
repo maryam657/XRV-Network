@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { getOfficialBankConfig, formatOrderPaymentInstructions } from "@/lib/bank-config";
 
 export async function GET(req: Request, { params }: { params: { id: string } }) {
   try {
@@ -20,33 +21,9 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
       return NextResponse.json({ error: "Access denied" }, { status: 403 });
     }
 
-    // Comprehensive payment account details for the Buyer to send payment to
-    const paymentInstructions = {
-      bankTransfer: {
-        bankName: "Meezan Bank Limited (XRV Escrow)",
-        accountTitle: "XRV Network Liquidity Settlement Desk",
-        accountNumber: "PK36MEZN0001090012345678",
-        branchName: "Blue Area Executive Branch, Islamabad",
-        referenceCode: order.orderNumber,
-      },
-      easypaisa: {
-        accountTitle: "XRV Settlement Desk",
-        accountNumber: "0345-9876543",
-        referenceCode: order.orderNumber,
-      },
-      jazzcash: {
-        accountTitle: "XRV Settlement Desk",
-        accountNumber: "0300-1234567",
-        referenceCode: order.orderNumber,
-      },
-      card: {
-        processorName: "XRV 3D-Secure Card Gateway (Mock)",
-        merchantTitle: "XRV Technologies Liquidity Desk",
-        merchantId: "XRV-CARD-MOCK-99201",
-        supportedCards: "Visa, Mastercard, PayPak, UnionPay",
-        referenceCode: order.orderNumber,
-      },
-    };
+    // Load live official bank / Easypaisa / JazzCash / card details configured in Admin Panel
+    const bankConfig = await getOfficialBankConfig();
+    const paymentInstructions = formatOrderPaymentInstructions(bankConfig, order.orderNumber);
 
     return NextResponse.json({
       order: {

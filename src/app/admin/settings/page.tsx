@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import {
   ShieldAlert,
   Users,
@@ -9,16 +9,54 @@ import {
   CheckCircle2,
   AlertTriangle,
   Loader2,
-  DollarSign,
-  KeyRound,
-  ShieldCheck,
   TrendingUp,
+  Building2,
+  Smartphone,
+  CreditCard,
+  Mail,
+  Send,
+  Globe,
+  Save,
+  RefreshCw,
 } from "lucide-react";
 import { getRoleBadgeColor } from "@/lib/rbac";
 
 export default function AdminSettingsPage() {
   const [admins, setAdmins] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+
+  // Go-Live Readiness & Test Email
+  const [goLive, setGoLive] = useState<any>(null);
+  const [testEmailTo, setTestEmailTo] = useState("");
+  const [sendingTestEmail, setSendingTestEmail] = useState(false);
+  const [testEmailMsg, setTestEmailMsg] = useState({ text: "", ok: true });
+
+  // Official Bank, Easypaisa, JazzCash & Card Details
+  const [bankForm, setBankForm] = useState({
+    bankEnabled: true,
+    bankName: "",
+    bankAccountTitle: "",
+    bankAccountNumber: "",
+    bankBranchName: "",
+    bankTransferNote: "",
+    easypaisaEnabled: true,
+    easypaisaTitle: "",
+    easypaisaNumber: "",
+    easypaisaNote: "",
+    jazzcashEnabled: true,
+    jazzcashTitle: "",
+    jazzcashNumber: "",
+    jazzcashNote: "",
+    cardEnabled: true,
+    cardProcessorName: "",
+    cardMerchantTitle: "",
+    cardMerchantId: "",
+    cardSupportedBrands: "",
+    cardNote: "",
+  });
+  const [bankLoading, setBankLoading] = useState(true);
+  const [savingBank, setSavingBank] = useState(false);
+  const [bankMsg, setBankMsg] = useState({ text: "", ok: true });
 
   // Provision Admin Modal
   const [showInviteModal, setShowInviteModal] = useState(false);
@@ -30,7 +68,7 @@ export default function AdminSettingsPage() {
   const [submitting, setSubmitting] = useState(false);
   const [msg, setMsg] = useState({ text: "", ok: true });
 
-  const fetchTeam = async () => {
+  const fetchTeam = useCallback(async () => {
     setLoading(true);
     try {
       const res = await fetch("/api/admin/team");
@@ -41,11 +79,100 @@ export default function AdminSettingsPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
+
+  const fetchGoLive = useCallback(async () => {
+    try {
+      const res = await fetch("/api/admin/settings/go-live");
+      const data = await res.json();
+      if (data?.success) setGoLive(data);
+    } catch (e) {
+      console.error(e);
+    }
+  }, []);
+
+  const fetchBankConfig = useCallback(async () => {
+    setBankLoading(true);
+    try {
+      const res = await fetch("/api/admin/settings/payment-details");
+      const data = await res.json();
+      if (data?.config) {
+        setBankForm({
+          bankEnabled: Boolean(data.config.bankEnabled),
+          bankName: data.config.bankName || "",
+          bankAccountTitle: data.config.bankAccountTitle || "",
+          bankAccountNumber: data.config.bankAccountNumber || "",
+          bankBranchName: data.config.bankBranchName || "",
+          bankTransferNote: data.config.bankTransferNote || "",
+          easypaisaEnabled: Boolean(data.config.easypaisaEnabled),
+          easypaisaTitle: data.config.easypaisaTitle || "",
+          easypaisaNumber: data.config.easypaisaNumber || "",
+          easypaisaNote: data.config.easypaisaNote || "",
+          jazzcashEnabled: Boolean(data.config.jazzcashEnabled),
+          jazzcashTitle: data.config.jazzcashTitle || "",
+          jazzcashNumber: data.config.jazzcashNumber || "",
+          jazzcashNote: data.config.jazzcashNote || "",
+          cardEnabled: Boolean(data.config.cardEnabled),
+          cardProcessorName: data.config.cardProcessorName || "",
+          cardMerchantTitle: data.config.cardMerchantTitle || "",
+          cardMerchantId: data.config.cardMerchantId || "",
+          cardSupportedBrands: data.config.cardSupportedBrands || "",
+          cardNote: data.config.cardNote || "",
+        });
+      }
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setBankLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     fetchTeam();
-  }, []);
+    fetchGoLive();
+    fetchBankConfig();
+  }, [fetchTeam, fetchGoLive, fetchBankConfig]);
+
+  const handleSaveBankDetails = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingBank(true);
+    setBankMsg({ text: "", ok: true });
+    try {
+      const res = await fetch("/api/admin/settings/payment-details", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(bankForm),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to save bank details");
+      setBankMsg({ text: data.message || "Official payment details saved!", ok: true });
+      fetchGoLive();
+    } catch (err: any) {
+      setBankMsg({ text: err.message, ok: false });
+    } finally {
+      setSavingBank(false);
+    }
+  };
+
+  const handleSendTestEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSendingTestEmail(true);
+    setTestEmailMsg({ text: "", ok: true });
+    try {
+      const res = await fetch("/api/admin/settings/go-live", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ to: testEmailTo }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Test email failed");
+      setTestEmailMsg({ text: data.message, ok: true });
+    } catch (err: any) {
+      setTestEmailMsg({ text: err.message, ok: false });
+    } finally {
+      setSendingTestEmail(false);
+    }
+  };
 
   const handleProvision = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -87,17 +214,387 @@ export default function AdminSettingsPage() {
   return (
     <div className="space-y-8">
       {/* Header */}
-      <div>
-        <h1 className="text-2xl font-bold text-white flex items-center gap-2">
-          <ShieldAlert className="w-6 h-6 text-purple-400" />
-          Enterprise Administration & Team Provisioning
-        </h1>
-        <p className="text-xs text-white/50 font-mono mt-1">
-          Super Admin Access Control, Discrete RBAC Role Provisioning & Security Settings
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-white flex items-center gap-2">
+            <ShieldAlert className="w-6 h-6 text-purple-400" />
+            Live Website Settings, Official Bank Details & Team
+          </h1>
+          <p className="text-xs text-white/50 font-mono mt-1">
+            Configure Official Receiving Accounts, Verify Live Email Delivery & Check Launch Readiness
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            fetchGoLive();
+            fetchBankConfig();
+          }}
+          className="min-h-[40px] px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold text-white/80 flex items-center gap-1.5 self-start sm:self-auto"
+        >
+          <RefreshCw className="w-3.5 h-3.5" />
+          <span>Re-Check Readiness</span>
+        </button>
       </div>
 
-      {/* ADMIN TEAM TABLE */}
+      {/* SECTION 1: GO-LIVE READINESS & LIVE EMAIL TESTER */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Readiness Checklist */}
+        <div className="lg:col-span-7 p-6 rounded-3xl bg-[#12161C] border border-white/10 shadow-xl space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-base font-extrabold text-white flex items-center gap-2">
+              <Globe className="w-5 h-5 text-emerald-400" />
+              <span>Internet Launch Readiness</span>
+            </h2>
+            {goLive && (
+              <span
+                className={`text-xs font-mono font-bold px-3 py-1 rounded-full ${
+                  goLive.readyCount === goLive.totalChecks
+                    ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
+                    : "bg-amber-500/20 text-amber-300 border border-amber-500/30"
+                }`}
+              >
+                {goLive.readyCount} / {goLive.totalChecks} Ready
+              </span>
+            )}
+          </div>
+
+          <div className="space-y-2.5">
+            {(goLive?.checks || []).map((chk: any) => (
+              <div
+                key={chk.id}
+                className={`p-3.5 rounded-2xl border flex items-start gap-3 ${
+                  chk.ready
+                    ? "bg-emerald-500/5 border-emerald-500/25"
+                    : "bg-amber-500/5 border-amber-500/25"
+                }`}
+              >
+                {chk.ready ? (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                ) : (
+                  <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                )}
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-white">{chk.label}</p>
+                  <p className="text-[11px] text-white/60 mt-0.5 break-words">{chk.detail}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Live Email Verification Tester */}
+        <div className="lg:col-span-5 p-6 rounded-3xl bg-[#12161C] border border-white/10 shadow-xl flex flex-col justify-between space-y-5">
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-extrabold text-white flex items-center gap-2">
+                <Mail className="w-5 h-5 text-amber-400" />
+                <span>Email Delivery Tester</span>
+              </h2>
+              <span className="text-[10px] font-mono uppercase px-2.5 py-1 rounded-full bg-white/5 text-amber-300 border border-white/10">
+                {goLive?.emailStatus?.provider || "mock"}
+              </span>
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-[#080B0E] border border-white/5 space-y-1.5 text-xs">
+              <div className="flex justify-between">
+                <span className="text-white/40">Sender Name:</span>
+                <span className="text-white font-semibold">{goLive?.emailStatus?.fromName || "XRV Network"}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-white/40">From Address:</span>
+                <span className="text-emerald-400 font-mono">{goLive?.emailStatus?.fromEmail || "support@xrvnetwork.com"}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-white/40">Mode:</span>
+                <span className={goLive?.emailStatus?.isLive ? "text-emerald-400 font-bold" : "text-amber-300 font-bold"}>
+                  {goLive?.emailStatus?.isLive ? "LIVE DELIVERY" : "LOCAL MOCK"}
+                </span>
+              </div>
+            </div>
+
+            <form onSubmit={handleSendTestEmail} className="space-y-3">
+              <div>
+                <label className="text-xs font-semibold text-white/70 block mb-1.5">
+                  Send Test Email To (Gmail / Any Inbox)
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={testEmailTo}
+                  onChange={(e) => setTestEmailTo(e.target.value)}
+                  placeholder="your-email@gmail.com"
+                  className="w-full min-h-[44px] bg-[#080B0E] border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-amber-400"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={sendingTestEmail}
+                className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-extrabold text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition disabled:opacity-50"
+              >
+                {sendingTestEmail ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Send className="w-4 h-4" />
+                )}
+                <span>Send Live Test Email</span>
+              </button>
+            </form>
+
+            {testEmailMsg.text && (
+              <div
+                className={`p-3 rounded-xl text-xs flex items-start gap-2 ${
+                  testEmailMsg.ok
+                    ? "bg-emerald-500/10 text-emerald-300 border border-emerald-500/30"
+                    : "bg-red-500/10 text-red-300 border border-red-500/30"
+                }`}
+              >
+                {testEmailMsg.ok ? (
+                  <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                ) : (
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                )}
+                <span>{testEmailMsg.text}</span>
+              </div>
+            )}
+          </div>
+
+          <p className="text-[11px] text-white/40 leading-relaxed">
+            Supports <strong>SMTP</strong> (Hostinger / Zoho / Brevo / cPanel / Gmail App Password), <strong>Resend</strong>, and <strong>Brevo API</strong> configured cleanly in <code className="text-amber-300">.env</code>.
+          </p>
+        </div>
+      </div>
+
+      {/* SECTION 2: OFFICIAL BANK, EASYPAISA, JAZZCASH & CARD DETAILS */}
+      <form
+        onSubmit={handleSaveBankDetails}
+        className="p-6 rounded-3xl bg-[#12161C] border border-amber-500/20 shadow-xl space-y-6"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-white/10">
+          <div>
+            <h2 className="text-lg font-black text-white flex items-center gap-2">
+              <Building2 className="w-5 h-5 text-amber-400" />
+              <span>Official Receiving Bank, Easypaisa, JazzCash & Card Details</span>
+            </h2>
+            <p className="text-xs text-white/50 mt-1">
+              These exact details are shown live to users when they buy USDT on the Trade Desk & Order Payment screens.
+            </p>
+          </div>
+          <button
+            type="submit"
+            disabled={savingBank || bankLoading}
+            className="min-h-[44px] px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-extrabold text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20 transition disabled:opacity-50"
+          >
+            {savingBank ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+            <span>Save Official Bank Details</span>
+          </button>
+        </div>
+
+        {bankMsg.text && (
+          <div
+            className={`p-3.5 rounded-2xl text-xs flex items-center gap-2 ${
+              bankMsg.ok
+                ? "bg-emerald-500/10 text-emerald-300 border border-emerald-500/30"
+                : "bg-red-500/10 text-red-300 border border-red-500/30"
+            }`}
+          >
+            {bankMsg.ok ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertTriangle className="w-4 h-4 shrink-0" />}
+            <span>{bankMsg.text}</span>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          {/* Bank Transfer */}
+          <div className="p-5 rounded-2xl bg-[#080B0E] border border-white/10 space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                <Building2 className="w-4 h-4 text-amber-400" />
+                <span>Official Bank Account (IBAN)</span>
+              </h3>
+              <label className="flex items-center gap-2 text-xs text-white/70 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={bankForm.bankEnabled}
+                  onChange={(e) => setBankForm({ ...bankForm, bankEnabled: e.target.checked })}
+                  className="rounded"
+                />
+                <span>Active</span>
+              </label>
+            </div>
+            <div className="space-y-2.5">
+              <div>
+                <label className="text-[11px] text-white/50 block mb-1">Bank Name</label>
+                <input
+                  type="text"
+                  value={bankForm.bankName}
+                  onChange={(e) => setBankForm({ ...bankForm, bankName: e.target.value })}
+                  placeholder="e.g. Meezan Bank Limited / HBL / UBL"
+                  className="w-full min-h-[42px] bg-[#12161C] border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] text-white/50 block mb-1">Account Title</label>
+                <input
+                  type="text"
+                  value={bankForm.bankAccountTitle}
+                  onChange={(e) => setBankForm({ ...bankForm, bankAccountTitle: e.target.value })}
+                  placeholder="Official Company / Account Holder Name"
+                  className="w-full min-h-[42px] bg-[#12161C] border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] text-white/50 block mb-1">Account Number / IBAN</label>
+                <input
+                  type="text"
+                  value={bankForm.bankAccountNumber}
+                  onChange={(e) => setBankForm({ ...bankForm, bankAccountNumber: e.target.value })}
+                  placeholder="PK00XXXX0000000000000000"
+                  className="w-full min-h-[42px] bg-[#12161C] border border-white/10 rounded-xl px-3 py-2 text-xs text-amber-300 font-mono focus:outline-none focus:border-amber-400"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] text-white/50 block mb-1">Branch Name</label>
+                <input
+                  type="text"
+                  value={bankForm.bankBranchName}
+                  onChange={(e) => setBankForm({ ...bankForm, bankBranchName: e.target.value })}
+                  placeholder="City / Branch"
+                  className="w-full min-h-[42px] bg-[#12161C] border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Easypaisa & JazzCash */}
+          <div className="space-y-4">
+            <div className="p-5 rounded-2xl bg-[#080B0E] border border-white/10 space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                  <Smartphone className="w-4 h-4 text-emerald-400" />
+                  <span>Easypaisa Official Account</span>
+                </h3>
+                <label className="flex items-center gap-2 text-xs text-white/70 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={bankForm.easypaisaEnabled}
+                    onChange={(e) => setBankForm({ ...bankForm, easypaisaEnabled: e.target.checked })}
+                  />
+                  <span>Active</span>
+                </label>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="text-[11px] text-white/50 block mb-1">Account Title</label>
+                  <input
+                    type="text"
+                    value={bankForm.easypaisaTitle}
+                    onChange={(e) => setBankForm({ ...bankForm, easypaisaTitle: e.target.value })}
+                    className="w-full min-h-[42px] bg-[#12161C] border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-400"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] text-white/50 block mb-1">Easypaisa Number</label>
+                  <input
+                    type="text"
+                    value={bankForm.easypaisaNumber}
+                    onChange={(e) => setBankForm({ ...bankForm, easypaisaNumber: e.target.value })}
+                    placeholder="03XX-XXXXXXX"
+                    className="w-full min-h-[42px] bg-[#12161C] border border-white/10 rounded-xl px-3 py-2 text-xs text-emerald-300 font-mono focus:outline-none focus:border-emerald-400"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="p-5 rounded-2xl bg-[#080B0E] border border-white/10 space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                  <Smartphone className="w-4 h-4 text-red-400" />
+                  <span>JazzCash Official Account</span>
+                </h3>
+                <label className="flex items-center gap-2 text-xs text-white/70 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={bankForm.jazzcashEnabled}
+                    onChange={(e) => setBankForm({ ...bankForm, jazzcashEnabled: e.target.checked })}
+                  />
+                  <span>Active</span>
+                </label>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="text-[11px] text-white/50 block mb-1">Account Title</label>
+                  <input
+                    type="text"
+                    value={bankForm.jazzcashTitle}
+                    onChange={(e) => setBankForm({ ...bankForm, jazzcashTitle: e.target.value })}
+                    className="w-full min-h-[42px] bg-[#12161C] border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-red-400"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] text-white/50 block mb-1">JazzCash Number</label>
+                  <input
+                    type="text"
+                    value={bankForm.jazzcashNumber}
+                    onChange={(e) => setBankForm({ ...bankForm, jazzcashNumber: e.target.value })}
+                    placeholder="03XX-XXXXXXX"
+                    className="w-full min-h-[42px] bg-[#12161C] border border-white/10 rounded-xl px-3 py-2 text-xs text-red-300 font-mono focus:outline-none focus:border-red-400"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Card Gateway */}
+          <div className="md:col-span-2 p-5 rounded-2xl bg-[#080B0E] border border-white/10 space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                <CreditCard className="w-4 h-4 text-blue-400" />
+                <span>Debit / Credit Card Merchant Details</span>
+              </h3>
+              <label className="flex items-center gap-2 text-xs text-white/70 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={bankForm.cardEnabled}
+                  onChange={(e) => setBankForm({ ...bankForm, cardEnabled: e.target.checked })}
+                />
+                <span>Active</span>
+              </label>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="text-[11px] text-white/50 block mb-1">Gateway / Processor Name</label>
+                <input
+                  type="text"
+                  value={bankForm.cardProcessorName}
+                  onChange={(e) => setBankForm({ ...bankForm, cardProcessorName: e.target.value })}
+                  className="w-full min-h-[42px] bg-[#12161C] border border-white/10 rounded-xl px-3 py-2 text-xs text-white"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] text-white/50 block mb-1">Merchant Title</label>
+                <input
+                  type="text"
+                  value={bankForm.cardMerchantTitle}
+                  onChange={(e) => setBankForm({ ...bankForm, cardMerchantTitle: e.target.value })}
+                  className="w-full min-h-[42px] bg-[#12161C] border border-white/10 rounded-xl px-3 py-2 text-xs text-white"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] text-white/50 block mb-1">Merchant ID</label>
+                <input
+                  type="text"
+                  value={bankForm.cardMerchantId}
+                  onChange={(e) => setBankForm({ ...bankForm, cardMerchantId: e.target.value })}
+                  className="w-full min-h-[42px] bg-[#12161C] border border-white/10 rounded-xl px-3 py-2 text-xs text-blue-300 font-mono"
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      </form>
+
+      {/* SECTION 3: ADMIN TEAM TABLE */}
       <div className="space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-bold text-white flex items-center gap-2">
@@ -110,7 +607,7 @@ export default function AdminSettingsPage() {
               setShowInviteModal(true);
               setMsg({ text: "", ok: true });
             }}
-            className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-lg shadow-purple-600/30 transition-all"
+            className="min-h-[40px] px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-lg shadow-purple-600/30 transition-all"
           >
             <UserPlus className="w-4 h-4" />
             Provision Admin
@@ -131,7 +628,7 @@ export default function AdminSettingsPage() {
                     <th className="py-4 px-6">Admin Name</th>
                     <th className="py-4 px-4">Email</th>
                     <th className="py-4 px-4">Assigned Role</th>
-                    <th className="py-4 px-4">2FA Enrolled</th>
+                    <th className="py-4 px-4">2FA Status</th>
                     <th className="py-4 px-6">Provisioned Date</th>
                   </tr>
                 </thead>
@@ -152,11 +649,11 @@ export default function AdminSettingsPage() {
                       <td className="py-4 px-4">
                         {adm.isTotpEnabled ? (
                           <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 font-bold">
-                            Active
+                            TOTP Active
                           </span>
                         ) : (
-                          <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-400 font-semibold">
-                            Demo Mode
+                          <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-300 font-semibold">
+                            Email OTP
                           </span>
                         )}
                       </td>
@@ -172,9 +669,8 @@ export default function AdminSettingsPage() {
         </div>
       </div>
 
-      {/* SECURITY AND RATE PARAMETERS */}
+      {/* SECTION 4: SECURITY AND RATE PARAMETERS */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {/* Token Valuation Mechanics */}
         <div className="p-6 rounded-3xl bg-[#12161C] border border-white/5 space-y-4">
           <h2 className="text-sm font-bold text-white flex items-center gap-2">
             <TrendingUp className="w-4 h-4 text-emerald-400" />
@@ -191,7 +687,7 @@ export default function AdminSettingsPage() {
             </div>
             <div className="flex justify-between text-xs">
               <span className="text-white/40">Reserves Peg:</span>
-              <span className="text-white">$\ge 100\%$ Liquid On-Chain USDT</span>
+              <span className="text-white">≥ 100% Liquid On-Chain USDT</span>
             </div>
           </div>
           <p className="text-[11px] text-white/40 leading-relaxed">
@@ -199,7 +695,6 @@ export default function AdminSettingsPage() {
           </p>
         </div>
 
-        {/* Admin Session Security */}
         <div className="p-6 rounded-3xl bg-[#12161C] border border-white/5 space-y-4">
           <h2 className="text-sm font-bold text-white flex items-center gap-2">
             <Lock className="w-4 h-4 text-purple-400" />
@@ -212,7 +707,7 @@ export default function AdminSettingsPage() {
             </div>
             <div className="flex justify-between text-xs">
               <span className="text-white/40">Two-Factor Authentication:</span>
-              <span className="text-emerald-400 font-bold">MANDATORY (TOTP)</span>
+              <span className="text-emerald-400 font-bold">MANDATORY (TOTP / Email OTP)</span>
             </div>
             <div className="flex justify-between text-xs">
               <span className="text-white/40">Lockout Policy:</span>
@@ -266,7 +761,7 @@ export default function AdminSettingsPage() {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="compliance@xrvnetwork.com"
+                placeholder="compliance@yourdomain.com"
                 className="w-full bg-[#080B0E] border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-purple-500 font-mono"
               />
             </div>
@@ -294,7 +789,7 @@ export default function AdminSettingsPage() {
                 required
                 value={tempPass}
                 onChange={(e) => setTempPass(e.target.value)}
-                placeholder="AdminSecure2025!"
+                placeholder="StrongPass!2026"
                 className="w-full bg-[#080B0E] border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-purple-500 font-mono"
               />
             </div>

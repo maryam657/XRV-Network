@@ -1,9 +1,23 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { createToken, createRefreshToken, hashPassword, AUTH_COOKIE_NAME, REFRESH_COOKIE_NAME } from "@/lib/auth";
+import {
+  createToken,
+  createRefreshToken,
+  hashPassword,
+  shouldUseSecureCookies,
+  isDemoAuthEnabled,
+  AUTH_COOKIE_NAME,
+  REFRESH_COOKIE_NAME,
+} from "@/lib/auth";
 
-export async function POST() {
+export async function POST(req: Request) {
   try {
+    if (!isDemoAuthEnabled()) {
+      return NextResponse.json(
+        { error: "Demo login is disabled in live production mode. Please sign in with your account." },
+        { status: 403 }
+      );
+    }
     let user = await prisma.user.findFirst({
       where: { email: "test-trader@xrvnetwork.com" },
     });
@@ -66,9 +80,11 @@ export async function POST() {
       },
     });
 
+    const secureCookie = shouldUseSecureCookies(req);
+
     response.cookies.set(AUTH_COOKIE_NAME, token, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
+      secure: secureCookie,
       sameSite: "lax",
       maxAge: 7 * 24 * 60 * 60, // 7 days in dev/test
       path: "/",
@@ -76,7 +92,7 @@ export async function POST() {
 
     response.cookies.set(REFRESH_COOKIE_NAME, refreshToken, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
+      secure: secureCookie,
       sameSite: "lax",
       maxAge: 7 * 24 * 60 * 60,
       path: "/",

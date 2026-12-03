@@ -1,6 +1,14 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { verifyPassword, createToken, createRefreshToken, verifyTotpToken, AUTH_COOKIE_NAME, REFRESH_COOKIE_NAME } from "@/lib/auth";
+import {
+  verifyPassword,
+  createToken,
+  createRefreshToken,
+  verifyTotpToken,
+  shouldUseSecureCookies,
+  AUTH_COOKIE_NAME,
+  REFRESH_COOKIE_NAME,
+} from "@/lib/auth";
 
 export async function POST(req: Request) {
   try {
@@ -8,17 +16,42 @@ export async function POST(req: Request) {
     const { email, password, totpCode } = body;
 
     if (!email || !password) {
-      return NextResponse.json({ error: "Email and password are required." }, { status: 400 });
+      return NextResponse.json({ error: "Email/phone and password are required." }, { status: 400 });
     }
 
-    const cleanEmail = email.toLowerCase().trim();
+    const identifier = String(email).trim();
+    const cleanEmail = identifier.toLowerCase();
 
-    const user = await prisma.user.findUnique({
-      where: { email: cleanEmail },
+    // Allow sign-in by email OR registered phone number
+    const user = await prisma.user.findFirst({
+      where: identifier.includes("@")
+        ? { email: cleanEmail }
+        : { OR: [{ email: cleanEmail }, { phone: identifier }] },
     });
 
     if (!user) {
       return NextResponse.json({ error: "Invalid email or password." }, { status: 401 });
+    }
+
+    // Check active account suspension / block before issuing session
+    const activeBlock = await prisma.userRestriction.findFirst({
+      where: {
+        userId: user.id,
+        isActive: true,
+        type: { in: ["SUSPEND", "BLOCK"] },
+        OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
+      },
+    });
+
+    if (activeBlock) {
+      return NextResponse.json(
+        {
+          error:
+            activeBlock.userNotice ||
+            "Your account is currently restricted. Please contact customer support.",
+        },
+        { status: 403 }
+      );
     }
 
     const isValid = await verifyPassword(password, user.passwordHash);
@@ -45,7 +78,8 @@ export async function POST(req: Request) {
       data: {
         userId: user.id,
         action: "USER_AUTHENTICATED",
-        details: "User logged into production workstation.",
+        details: "User signed in.",
+        ipAddress: req.headers.get("x-forwarded-for") || "127.0.0.1",
       },
     });
 
@@ -58,6 +92,7 @@ export async function POST(req: Request) {
     });
 
     const refreshToken = createRefreshToken({ id: user.id });
+    const secureCookie = shouldUseSecureCookies(req);
 
     const response = NextResponse.json({
       success: true,
@@ -73,7 +108,7 @@ export async function POST(req: Request) {
 
     response.cookies.set(AUTH_COOKIE_NAME, token, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
+      secure: secureCookie,
       sameSite: "lax",
       maxAge: 15 * 60,
       path: "/",
@@ -81,7 +116,7 @@ export async function POST(req: Request) {
 
     response.cookies.set(REFRESH_COOKIE_NAME, refreshToken, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
+      secure: secureCookie,
       sameSite: "lax",
       maxAge: 7 * 24 * 60 * 60,
       path: "/",

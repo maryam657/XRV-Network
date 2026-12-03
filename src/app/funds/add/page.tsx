@@ -109,9 +109,32 @@ export default function AddFundsScreen() {
             </span>
             <h1 className="text-2xl font-black text-white mt-1">Add Funds to Wallet</h1>
             <p className="text-xs text-slate-400 mt-1">
-              Specify the USDT amount you want to purchase using local fiat channels.
+              Choose instant automated crypto deposit (NOWPayments) or buy USDT using local fiat channels.
             </p>
           </div>
+
+          {/* Instant Auto-Crypto Deposit Banner (NOWPayments) */}
+          <Link
+            href="/funds/deposit"
+            className="block p-4 rounded-2xl bg-gradient-to-r from-emerald-500/15 to-teal-500/10 border border-emerald-500/40 hover:border-emerald-400 transition group"
+          >
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[10px] font-mono font-bold uppercase px-2 py-0.5 rounded-full bg-emerald-500 text-black">
+                    AUTO · INSTANT
+                  </span>
+                  <span className="text-xs font-extrabold text-white">
+                    Crypto Deposit (NOWPayments)
+                  </span>
+                </div>
+                <p className="text-[11px] text-emerald-200/80 mt-1">
+                  Deposit USDT (BEP-20 / TRC-20) or BNB — wallet credits automatically in seconds.
+                </p>
+              </div>
+              <ArrowRight className="w-5 h-5 text-emerald-400 shrink-0 group-hover:translate-x-0.5 transition-transform" />
+            </div>
+          </Link>
 
           <form onSubmit={handleContinue} className="space-y-6">
             {/* Big Numeric Input */}

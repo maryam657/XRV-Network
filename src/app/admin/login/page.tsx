@@ -16,15 +16,6 @@ import {
   Sparkles,
 } from "lucide-react";
 
-const DEMO_ADMINS = [
-  { role: "SUPER_ADMIN", label: "Super Admin", email: "maryamrafique211@gmail.com", pass: "DemoPass123!" },
-  { role: "ADMIN", label: "Operations Admin", email: "admin@xrvnetwork.com", pass: "AdminSecure2025!" },
-  { role: "FINANCE_ADMIN", label: "Finance Admin", email: "finance@xrvnetwork.com", pass: "AdminSecure2025!" },
-  { role: "KYC_REVIEWER", label: "KYC Reviewer", email: "kyc@xrvnetwork.com", pass: "AdminSecure2025!" },
-  { role: "LISTING_MODERATOR", label: "Listing Moderator", email: "listing@xrvnetwork.com", pass: "AdminSecure2025!" },
-  { role: "SUPPORT_AGENT", label: "Support Agent", email: "support@xrvnetwork.com", pass: "AdminSecure2025!" },
-];
-
 export default function AdminLoginPage() {
   const router = useRouter();
 
@@ -37,17 +28,11 @@ export default function AdminLoginPage() {
   const [ticket, setTicket] = useState("");
   const [adminName, setAdminName] = useState("");
   const [adminRole, setAdminRole] = useState("");
+  const [verificationChannel, setVerificationChannel] = useState<"TOTP" | "EMAIL_OTP">("TOTP");
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [attempts, setAttempts] = useState(0);
-
-  // Quick fill demo admin
-  const handleQuickFill = (demoEmail: string, demoPass: string) => {
-    setEmail(demoEmail);
-    setPassword(demoPass);
-    setError("");
-  };
 
   // Step 1: Submit credentials
   const handlePasswordSubmit = async (e: React.FormEvent) => {
@@ -78,6 +63,7 @@ export default function AdminLoginPage() {
       setTicket(data.ticket);
       setAdminName(data.fullName || "Admin");
       setAdminRole(data.role || "ADMIN");
+      setVerificationChannel(data.verificationChannel === "EMAIL_OTP" ? "EMAIL_OTP" : "TOTP");
       setStep(2);
     } catch {
       setError("Network error connecting to administrative security gateway.");
@@ -246,8 +232,10 @@ export default function AdminLoginPage() {
                   className="w-full bg-[#080B0E] border border-purple-500/40 rounded-2xl pl-12 pr-4 py-3.5 text-white text-center tracking-[0.5em] font-mono text-xl focus:outline-none focus:border-purple-400 focus:ring-1 focus:ring-purple-400 transition-all"
                 />
               </div>
-              <p className="text-[11px] text-white/40 mt-1">
-                💡 Enter code from your authenticator app (Demo/Testnet fallback: <code className="text-amber-400 font-mono">123456</code>).
+              <p className="text-[11px] text-white/50 mt-1">
+                {verificationChannel === "EMAIL_OTP"
+                  ? "Enter the 6-digit one-time verification code sent to your admin email address."
+                  : "Enter the 6-digit code from your Google Authenticator / TOTP app."}
               </p>
             </div>
 
@@ -282,37 +270,11 @@ export default function AdminLoginPage() {
             </div>
           </form>
         )}
-
-        {/* 1-Click Role Selectors for Local/Demo Testing */}
-        {step === 1 && (
-          <div className="mt-8 pt-6 border-t border-white/10 space-y-3">
-            <div className="flex items-center gap-1.5 text-xs text-white/40 font-semibold uppercase tracking-wider">
-              <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-              <span>1-Click Testnet Admin Roles:</span>
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              {DEMO_ADMINS.map((demo) => (
-                <button
-                  key={demo.role}
-                  type="button"
-                  onClick={() => handleQuickFill(demo.email, demo.pass)}
-                  className="p-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/5 hover:border-purple-500/40 text-left transition-all group"
-                >
-                  <p className="text-xs font-bold text-white group-hover:text-purple-400 transition-colors">
-                    {demo.label}
-                  </p>
-                  <p className="text-[10px] text-white/40 font-mono truncate">{demo.email}</p>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
       </div>
 
       {/* Security Footer Notice */}
-      <div className="mt-8 text-center text-xs text-white/30 space-y-1">
-        <p>🔒 Session TTL: 30 minutes with device fingerprinting and append-only audit trail.</p>
-        <p>TESTNET / MOCK MODE — Never enter real production credentials.</p>
+      <div className="mt-8 text-center text-xs text-white/40 space-y-1">
+        <p>🔒 Protected by 2FA verification, HTTP-only sessions, and immutable admin audit logging.</p>
       </div>
     </div>
   );

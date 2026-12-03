@@ -126,3 +126,32 @@ export function generateReferralCode(prefix: string = "XRV"): string {
   const randomSuffix = Math.floor(1000 + Math.random() * 9000);
   return `${cleanPrefix}${randomSuffix}`;
 }
+
+/**
+ * Automatically sets Secure cookies on HTTPS live domains while allowing
+ * HTTP localhost or IP staging servers to authenticate smoothly.
+ */
+export function shouldUseSecureCookies(req?: Request): boolean {
+  if (req) {
+    const forwardedProto = req.headers.get("x-forwarded-proto");
+    if (forwardedProto) {
+      return forwardedProto.split(",")[0].trim().toLowerCase() === "https";
+    }
+    if (req.url?.startsWith("https://")) return true;
+  }
+  const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "").trim().toLowerCase();
+  return appUrl.startsWith("https://");
+}
+
+/**
+ * Demo login and demo 2FA bypasses are ONLY allowed when explicitly enabled
+ * via ALLOW_DEMO_LOGIN="true" (must be "false" on live internet websites).
+ */
+export function isDemoAuthEnabled(): boolean {
+  const flag = (process.env.ALLOW_DEMO_LOGIN || "").trim().toLowerCase();
+  if (flag === "false" || flag === "0") return false;
+  if (flag === "true" || flag === "1") return true;
+  // Default: allowed only on localhost, disabled on real live domains
+  const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000").toLowerCase();
+  return appUrl.includes("localhost") || appUrl.includes("127.0.0.1");
+}

@@ -42,6 +42,7 @@ model User {
   sourceUserCommissions AffiliateCommission[] @relation("SourceUserDeals")
   withdrawals          WithdrawalRequest[]
   deposits             DepositRecord[]
+  cryptoDepositInvoices CryptoDepositInvoice[]
   tradeOrders          TradeOrder[]
   payoutAccounts       PayoutAccount[]
   supportTickets       SupportTicket[]
@@ -708,4 +709,78 @@ model CrmEmailDelivery {
   createdAt    DateTime         @default(now())
 
   @@unique([campaignId, userId])
+}
+
+// ==========================================
+// 7. NOWPAYMENTS AUTO-DEPOSIT GATEWAY
+// ==========================================
+model CryptoDepositInvoice {
+  id                String    @id @default(uuid())
+  orderId           String    @unique // e.g. XRV-NP-1733200000-ABCD
+  userId            String
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider          String    @default("NOWPAYMENTS")
+  mode              String    @default("MOCK") // MOCK, SANDBOX, LIVE
+  paymentId         String?   @unique // NOWPayments payment_id
+  invoiceUrl        String?
+  payAddress        String    // Generated deposit wallet address
+  payCurrency       String    @default("usdtbsc") // usdtbsc (BEP20), usdttrc20 (TRC20), bnbbsc
+  networkLabel      String    @default("USDT (BEP-20)")
+  priceCurrency     String    @default("usd")
+  priceAmount       Float     // Requested deposit amount in USD/USDT
+  payAmount         Float     // Exact crypto amount expected by gateway
+  actuallyPaid      Float     @default(0)
+  amountMinor       BigInt    // Micro-units (6 decimals) credited to USDT ledger
+  status            String    @default("WAITING") // WAITING, CONFIRMING, CONFIRMED, SENDING, PARTIALLY_PAID, FINISHED, FAILED, EXPIRED
+  txHash            String?
+  ipnVerified       Boolean   @default(false)
+  ledgerTxId        String?
+  creditedAt        DateTime?
+  expiresAt         DateTime
+  rawWebhookPayload String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+}
+
+// ==========================================
+// 8. LIVE AUTH RESET TOKENS & OFFICIAL BANK DETAILS
+// ==========================================
+model PasswordResetToken {
+  id        String    @id @default(uuid())
+  userId    String
+  email     String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+}
+
+model PlatformBankConfig {
+  id                  String   @id @default("official_bank_config")
+  // Bank Transfer (IBAN)
+  bankEnabled         Boolean  @default(true)
+  bankName            String   @default("Meezan Bank Limited")
+  bankAccountTitle    String   @default("XRV Network Settlement Account")
+  bankAccountNumber   String   @default("PK36MEZN0001090012345678")
+  bankBranchName      String   @default("Main Branch")
+  bankTransferNote    String   @default("Use your Order Number as the transfer reference/remarks.")
+  // Easypaisa
+  easypaisaEnabled    Boolean  @default(true)
+  easypaisaTitle      String   @default("XRV Settlement Desk")
+  easypaisaNumber     String   @default("0345-9876543")
+  easypaisaNote       String   @default("Transfer via Easypaisa App or *786# to this mobile account.")
+  // JazzCash
+  jazzcashEnabled     Boolean  @default(true)
+  jazzcashTitle       String   @default("XRV Settlement Desk")
+  jazzcashNumber      String   @default("0300-1234567")
+  jazzcashNote        String   @default("Transfer via JazzCash App or *786# to this mobile account.")
+  // Debit / Credit Card
+  cardEnabled         Boolean  @default(true)
+  cardProcessorName   String   @default("XRV 3D-Secure Card Gateway")
+  cardMerchantTitle   String   @default("XRV Technologies")
+  cardMerchantId      String   @default("XRV-CARD-MERCHANT-01")
+  cardSupportedBrands String   @default("Visa / Mastercard / UnionPay / PayPak")
+  cardNote            String   @default("Card payment authorization with instant order tracking.")
+  updatedByAdminId    String?
+  updatedAt           DateTime @updatedAt
 }

@@ -1,6 +1,15 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { hashPassword, createToken, createRefreshToken, generateReferralCode, AUTH_COOKIE_NAME, REFRESH_COOKIE_NAME } from "@/lib/auth";
+import {
+  hashPassword,
+  createToken,
+  createRefreshToken,
+  generateReferralCode,
+  shouldUseSecureCookies,
+  AUTH_COOKIE_NAME,
+  REFRESH_COOKIE_NAME,
+} from "@/lib/auth";
+import { sendTransactionalEmail, renderWelcomeEmailHtml } from "@/lib/email-provider";
 
 export async function POST(req: Request) {
   try {
@@ -20,6 +29,9 @@ export async function POST(req: Request) {
     }
 
     const cleanEmail = email.toLowerCase().trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return NextResponse.json({ error: "Please enter a valid email address." }, { status: 400 });
+    }
 
     const existingUser = await prisma.user.findUnique({
       where: { email: cleanEmail },
@@ -74,6 +86,13 @@ export async function POST(req: Request) {
         ],
       });
 
+      await tx.crmEmailPreference.create({
+        data: {
+          userId: createdUser.id,
+          marketingOptIn: true,
+        },
+      });
+
       await tx.activityLog.create({
         data: {
           userId: createdUser.id,
@@ -85,6 +104,16 @@ export async function POST(req: Request) {
       return createdUser;
     });
 
+    // Dispatch welcome email (non-blocking so signup succeeds even if mail server is slow)
+    sendTransactionalEmail({
+      to: newUser.email,
+      subject: "Welcome to XRV Network — Your Account is Ready",
+      html: renderWelcomeEmailHtml({
+        fullName: newUser.fullName,
+        referralCode: newUser.referralCode,
+      }),
+    }).catch((err) => console.warn("Welcome email notice:", err));
+
     const token = createToken({
       id: newUser.id,
       email: newUser.email,
@@ -94,6 +123,7 @@ export async function POST(req: Request) {
     });
 
     const refreshToken = createRefreshToken({ id: newUser.id });
+    const secureCookie = shouldUseSecureCookies(req);
 
     const response = NextResponse.json({
       success: true,
@@ -109,7 +139,7 @@ export async function POST(req: Request) {
 
     response.cookies.set(AUTH_COOKIE_NAME, token, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
+      secure: secureCookie,
       sameSite: "lax",
       maxAge: 15 * 60, // 15 mins
       path: "/",
@@ -117,7 +147,7 @@ export async function POST(req: Request) {
 
     response.cookies.set(REFRESH_COOKIE_NAME, refreshToken, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
+      secure: secureCookie,
       sameSite: "lax",
       maxAge: 7 * 24 * 60 * 60, // 7 days
       path: "/",

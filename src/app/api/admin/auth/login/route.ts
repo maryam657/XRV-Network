@@ -1,9 +1,16 @@
 import { NextResponse } from "next/server";
+import crypto from "crypto";
 import { prisma } from "@/lib/prisma";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { isAdminRole } from "@/lib/rbac";
 import { logAdminAction } from "@/lib/audit";
+import { isDemoAuthEnabled } from "@/lib/auth";
+import {
+  sendTransactionalEmail,
+  renderAdminOtpEmailHtml,
+  getEmailConfigStatus,
+} from "@/lib/email-provider";
 
 const JWT_SECRET = process.env.JWT_SECRET || "xrv-super-secret-jwt-key-2025-production";
 
@@ -38,6 +45,32 @@ export async function POST(req: Request) {
       );
     }
 
+    // If TOTP Authenticator is not enrolled yet, issue a one-time 6-digit Email OTP
+    let emailOtpHash: string | undefined;
+    let verificationChannel: "TOTP" | "EMAIL_OTP" = "TOTP";
+    let emailSent = false;
+
+    if (!user.totpSecret || !user.isTotpEnabled) {
+      verificationChannel = "EMAIL_OTP";
+      const otpCode = String(crypto.randomInt(100000, 999999));
+      emailOtpHash = crypto.createHash("sha256").update(otpCode).digest("hex");
+
+      const mailRes = await sendTransactionalEmail({
+        to: user.email,
+        subject: "Your XRV Admin Verification Code",
+        html: renderAdminOtpEmailHtml({
+          fullName: user.fullName,
+          otpCode,
+        }),
+      });
+      emailSent = mailRes.ok;
+
+      // Only log OTP in non-live localhost mock mode for local development
+      if (!getEmailConfigStatus().isLive && isDemoAuthEnabled()) {
+        console.log(`[LOCAL ADMIN OTP] ${user.email} -> ${otpCode}`);
+      }
+    }
+
     // Generate short-lived (5 min) 2FA verification ticket
     const ticket = jwt.sign(
       {
@@ -45,6 +78,7 @@ export async function POST(req: Request) {
         email: user.email,
         role: user.role,
         purpose: "ADMIN_2FA_STEP_UP",
+        emailOtpHash,
       },
       JWT_SECRET,
       { expiresIn: "5m" }
@@ -55,13 +89,15 @@ export async function POST(req: Request) {
       action: "ADMIN_LOGIN_PASSWORD_VERIFIED",
       targetResource: "AUTH",
       targetId: user.id,
-      reason: "Password verified; awaiting mandatory TOTP 2FA",
+      reason: `Password verified; awaiting ${verificationChannel} verification`,
       ipAddress: req.headers.get("x-forwarded-for") || "127.0.0.1",
     });
 
     return NextResponse.json({
       success: true,
       requires2FA: true,
+      verificationChannel,
+      emailSent,
       ticket,
       role: user.role,
       fullName: user.fullName,
