@@ -154,8 +154,35 @@ export async function POST(req: Request) {
     });
 
     return response;
-  } catch (error) {
+  } catch (error: any) {
     console.error("Register error:", error);
-    return NextResponse.json({ error: "An unexpected error occurred during registration." }, { status: 500 });
+    const code = error?.code || "";
+    const msg = String(error?.message || "");
+    if (code === "P2002") {
+      return NextResponse.json(
+        { error: "An account with this email address already exists." },
+        { status: 409 }
+      );
+    }
+    if (
+      code === "P1001" ||
+      code === "P1003" ||
+      code === "P2021" ||
+      msg.includes("Unable to open the database") ||
+      msg.includes("Environment variable not found: DATABASE_URL") ||
+      msg.includes("does not exist")
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "Server database is not connected yet. Add a PostgreSQL DATABASE_URL (Neon / Supabase / Netlify DB) in your hosting environment variables and redeploy.",
+        },
+        { status: 503 }
+      );
+    }
+    return NextResponse.json(
+      { error: "An unexpected error occurred during registration." },
+      { status: 500 }
+    );
   }
 }

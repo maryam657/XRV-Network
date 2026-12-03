@@ -123,8 +123,25 @@ export async function POST(req: Request) {
     });
 
     return response;
-  } catch (error) {
+  } catch (error: any) {
     console.error("Login error:", error);
+    const code = error?.code || "";
+    const msg = String(error?.message || "");
+    if (
+      code === "P1001" ||
+      code === "P1003" ||
+      code === "P2021" ||
+      msg.includes("Unable to open the database") ||
+      msg.includes("Environment variable not found: DATABASE_URL")
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "Server database is not connected yet. Configure PostgreSQL DATABASE_URL in hosting environment variables and redeploy.",
+        },
+        { status: 503 }
+      );
+    }
     return NextResponse.json({ error: "An unexpected error occurred during login." }, { status: 500 });
   }
 }

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState, useEffect, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Lock, Mail, User, Users, ArrowRight, ShieldCheck, AlertCircle, CheckCircle2 } from "lucide-react";
+import { Lock, Mail, User, Users, ArrowRight, AlertCircle, Eye, EyeOff } from "lucide-react";
 
 function RegisterForm() {
   const router = useRouter();
@@ -13,6 +13,7 @@ function RegisterForm() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [referralCode, setReferralCode] = useState("");
   const [agreeTerms, setAgreeTerms] = useState(true);
   const [error, setError] = useState("");
@@ -29,13 +30,18 @@ function RegisterForm() {
     e.preventDefault();
     setError("");
 
+    if (password.length < 8) {
+      setError("Password must be at least 8 characters long.");
+      return;
+    }
+
     if (password !== confirmPassword) {
-      setError("Passwords do not match");
+      setError("Passwords do not match.");
       return;
     }
 
     if (!agreeTerms) {
-      setError("Please accept the Terms of Service and Risk Disclosures");
+      setError("Please accept the Terms of Service and Risk Disclosures.");
       return;
     }
 
@@ -140,21 +146,34 @@ function RegisterForm() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-medium text-slate-300 uppercase tracking-wider mb-1.5">
-                  Password
+                  Password (Min 8 chars)
                 </label>
                 <div className="relative">
                   <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-500">
                     <Lock className="h-4 w-4" />
                   </div>
                   <input
-                    type="password"
+                    type={showPassword ? "text" : "password"}
                     required
+                    minLength={8}
+                    autoComplete="new-password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Min 6 chars"
-                    className="w-full pl-10 pr-4 py-3 rounded-xl bg-navy-950 border border-slate-800 text-white placeholder-slate-500 text-sm focus:outline-none focus:border-brand-sky focus:ring-1 focus:ring-brand-sky transition"
+                    placeholder="Min 8 characters"
+                    className="w-full pl-10 pr-10 py-3 rounded-xl bg-navy-950 border border-slate-800 text-white placeholder-slate-500 text-sm focus:outline-none focus:border-brand-sky focus:ring-1 focus:ring-brand-sky transition"
                   />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-500 hover:text-slate-300"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
                 </div>
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Must be at least 8 characters
+                </p>
               </div>
 
               <div>
@@ -166,11 +185,13 @@ function RegisterForm() {
                     <Lock className="h-4 w-4" />
                   </div>
                   <input
-                    type="password"
+                    type={showPassword ? "text" : "password"}
                     required
+                    minLength={8}
+                    autoComplete="new-password"
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder="Repeat password"
+                    placeholder="Min 8 characters"
                     className="w-full pl-10 pr-4 py-3 rounded-xl bg-navy-950 border border-slate-800 text-white placeholder-slate-500 text-sm focus:outline-none focus:border-brand-sky focus:ring-1 focus:ring-brand-sky transition"
                   />
                 </div>
@@ -207,9 +228,9 @@ function RegisterForm() {
                   className="mt-0.5 rounded bg-navy-950 border-slate-800 text-brand-blue focus:ring-brand-blue"
                 />
                 <span>
-                  I understand this is a demonstration prototype and agree to the{" "}
+                  I agree to the{" "}
                   <Link href="/terms" className="text-brand-sky hover:underline">
-                    Terms
+                    Terms of Service
                   </Link>{" "}
                   and{" "}
                   <Link href="/risk-disclosure" className="text-brand-sky hover:underline">
