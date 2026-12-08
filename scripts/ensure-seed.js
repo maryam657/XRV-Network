@@ -37,7 +37,7 @@ async function main() {
     update: {},
   });
 
-  // 2. Ensure at least one Admin account exists
+  // 2. Ensure at least one Admin account exists (without colliding on referralCode)
   const adminEmail = (process.env.ADMIN_DEFAULT_EMAIL || "admin@xrvnetwork.com")
     .trim()
     .toLowerCase();
@@ -45,6 +45,14 @@ async function main() {
 
   let admin = await prisma.user.findUnique({ where: { email: adminEmail } });
   if (!admin) {
+    let refCode = "XRVADMIN";
+    const existingRef = await prisma.user.findUnique({
+      where: { referralCode: refCode },
+    });
+    if (existingRef) {
+      refCode = `XRVADM${Math.floor(1000 + Math.random() * 9000)}`;
+    }
+
     const hash = await bcrypt.hash(adminPass, 12);
     admin = await prisma.user.create({
       data: {
@@ -52,13 +60,21 @@ async function main() {
         passwordHash: hash,
         fullName: "XRV Executive Admin",
         role: "SUPER_ADMIN",
-        referralCode: "XRVADMIN",
+        referralCode: refCode,
         kycStatus: "APPROVED",
         isEmailVerified: true,
         country: "Global",
       },
     });
-    console.log(`[ensure-seed] Created initial SUPER_ADMIN account: ${adminEmail}`);
+    console.log(`[ensure-seed] Created initial SUPER_ADMIN account: ${adminEmail} (${refCode})`);
+  } else if (process.env.ADMIN_DEFAULT_PASSWORD) {
+    // Ensure role is at least SUPER_ADMIN if configured via ADMIN_DEFAULT_EMAIL
+    if (!["ADMIN", "SUPER_ADMIN"].includes(admin.role)) {
+      admin = await prisma.user.update({
+        where: { id: admin.id },
+        data: { role: "SUPER_ADMIN" },
+      });
+    }
   }
 
   // 3. Ensure featured real estate listings exist if empty
