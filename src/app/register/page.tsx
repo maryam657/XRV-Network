@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState, useEffect, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Lock, Mail, User, Users, ArrowRight, AlertCircle, Eye, EyeOff } from "lucide-react";
+import { Lock, Mail, User, Users, ArrowRight, AlertCircle, Eye, EyeOff, Send, CheckCircle2, Loader2 } from "lucide-react";
 
 function RegisterForm() {
   const router = useRouter();
@@ -18,6 +18,8 @@ function RegisterForm() {
   const [agreeTerms, setAgreeTerms] = useState(true);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [sendingHelp, setSendingHelp] = useState(false);
+  const [helpStatus, setHelpStatus] = useState<{ text: string; ok: boolean } | null>(null);
 
   useEffect(() => {
     const ref = searchParams.get("ref");
@@ -29,6 +31,7 @@ function RegisterForm() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
+    setHelpStatus(null);
 
     if (password.length < 8) {
       setError("Password must be at least 8 characters long.");
@@ -74,6 +77,40 @@ function RegisterForm() {
     }
   };
 
+  const handleSendHelpEmail = async () => {
+    setHelpStatus(null);
+    if (!email || !email.includes("@")) {
+      setHelpStatus({
+        text: "Please type your email address in the Email field above so support can reply to you.",
+        ok: false,
+      });
+      return;
+    }
+
+    setSendingHelp(true);
+    try {
+      const res = await fetch("/api/auth/register-help", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fullName: fullName || "New User",
+          email,
+          errorMessage: error,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not send help email.");
+      setHelpStatus({ text: data.message, ok: true });
+    } catch (err: any) {
+      setHelpStatus({
+        text: err?.message || "Failed to send email. Please use the email link below.",
+        ok: false,
+      });
+    } finally {
+      setSendingHelp(false);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-navy-950 flex flex-col justify-center py-12 sm:px-6 lg:px-8 bg-tech-grid relative">
       <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[500px] h-[500px] bg-brand-purple/15 blur-[120px] pointer-events-none rounded-full" />
@@ -98,9 +135,60 @@ function RegisterForm() {
 
         <div className="mt-8 bg-slate-900/90 py-8 px-4 sm:rounded-3xl sm:px-10 border border-slate-800 shadow-2xl backdrop-blur-xl">
           {error && (
-            <div className="mb-6 p-4 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs flex items-center gap-2.5">
-              <AlertCircle className="w-4 h-4 shrink-0 text-red-400" />
-              <span>{error}</span>
+            <div className="mb-6 p-4 rounded-2xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs space-y-3">
+              <div className="flex items-start gap-2.5">
+                <AlertCircle className="w-4 h-4 shrink-0 text-red-400 mt-0.5" />
+                <span className="leading-relaxed">{error}</span>
+              </div>
+
+              <div className="pt-2 border-t border-red-500/20 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] text-red-200/80">
+                  Still unable to create your account?
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleSendHelpEmail}
+                    disabled={sendingHelp}
+                    className="min-h-[36px] px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-bold text-[11px] inline-flex items-center gap-1.5 transition disabled:opacity-50"
+                  >
+                    {sendingHelp ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Send className="w-3.5 h-3.5" />
+                    )}
+                    <span>{sendingHelp ? "Sending..." : "Send Help Email"}</span>
+                  </button>
+                  <a
+                    href={`mailto:support@xrvnetwork.com?subject=${encodeURIComponent(
+                      "XRV Network Account Creation Help"
+                    )}&body=${encodeURIComponent(
+                      `Name: ${fullName || "N/A"}\nEmail: ${email || "N/A"}\nError: ${error}`
+                    )}`}
+                    className="min-h-[36px] px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-[11px] inline-flex items-center gap-1.5 border border-slate-700 transition"
+                  >
+                    <Mail className="w-3.5 h-3.5" />
+                    <span>Email Support App</span>
+                  </a>
+                </div>
+              </div>
+
+              {helpStatus && (
+                <div
+                  className={`p-2.5 rounded-xl text-[11px] flex items-start gap-2 ${
+                    helpStatus.ok
+                      ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
+                      : "bg-amber-500/15 text-amber-200 border border-amber-500/30"
+                  }`}
+                >
+                  {helpStatus.ok ? (
+                    <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400 mt-0.5" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 shrink-0 text-amber-400 mt-0.5" />
+                  )}
+                  <span>{helpStatus.text}</span>
+                </div>
+              )}
             </div>
           )}
 
