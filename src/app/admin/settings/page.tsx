@@ -18,6 +18,9 @@ import {
   Globe,
   Save,
   RefreshCw,
+  KeyRound,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 import { getRoleBadgeColor } from "@/lib/rbac";
 
@@ -67,6 +70,14 @@ export default function AdminSettingsPage() {
   const [reason, setReason] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [msg, setMsg] = useState({ text: "", ok: true });
+
+  // Change My Admin Password state
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmNewPassword, setConfirmNewPassword] = useState("");
+  const [showPassFields, setShowPassFields] = useState(false);
+  const [changingPass, setChangingPass] = useState(false);
+  const [passMsg, setPassMsg] = useState({ text: "", ok: true });
 
   const fetchTeam = useCallback(async () => {
     setLoading(true);
@@ -211,6 +222,44 @@ export default function AdminSettingsPage() {
     }
   };
 
+  const handleChangeAdminPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPassMsg({ text: "", ok: true });
+
+    if (newPassword.length < 8) {
+      setPassMsg({ text: "New password must be at least 8 characters long.", ok: false });
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setPassMsg({ text: "New password and confirm password do not match.", ok: false });
+      return;
+    }
+
+    setChangingPass(true);
+    try {
+      const res = await fetch("/api/admin/auth/change-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          currentPassword,
+          newPassword,
+          confirmPassword: confirmNewPassword,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to change password");
+
+      setPassMsg({ text: data.message || "Admin password updated successfully!", ok: true });
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmNewPassword("");
+    } catch (err: any) {
+      setPassMsg({ text: err.message, ok: false });
+    } finally {
+      setChangingPass(false);
+    }
+  };
+
   return (
     <div className="space-y-8">
       {/* Header */}
@@ -237,6 +286,113 @@ export default function AdminSettingsPage() {
           <span>Re-Check Readiness</span>
         </button>
       </div>
+
+      {/* SECTION 0: CHANGE MY ADMIN PASSWORD */}
+      <form
+        onSubmit={handleChangeAdminPassword}
+        className="p-6 rounded-3xl bg-[#12161C] border border-purple-500/25 shadow-xl space-y-5"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-white/10">
+          <div>
+            <h2 className="text-lg font-black text-white flex items-center gap-2">
+              <KeyRound className="w-5 h-5 text-purple-400" />
+              <span>Change My Admin Password</span>
+            </h2>
+            <p className="text-xs text-white/50 mt-1">
+              Update your Admin Panel login password anytime. Takes effect immediately and is logged in the audit trail.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowPassFields(!showPassFields)}
+            className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold text-white/80 flex items-center gap-1.5 self-start sm:self-auto"
+          >
+            {showPassFields ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+            <span>{showPassFields ? "Hide Passwords" : "Show Passwords"}</span>
+          </button>
+        </div>
+
+        {passMsg.text && (
+          <div
+            className={`p-3.5 rounded-2xl text-xs flex items-center gap-2 ${
+              passMsg.ok
+                ? "bg-emerald-500/10 text-emerald-300 border border-emerald-500/30"
+                : "bg-red-500/10 text-red-300 border border-red-500/30"
+            }`}
+          >
+            {passMsg.ok ? (
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+            ) : (
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+            )}
+            <span>{passMsg.text}</span>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div>
+            <label className="text-[11px] font-semibold text-white/60 uppercase tracking-wider block mb-1.5">
+              Current Password
+            </label>
+            <input
+              type={showPassFields ? "text" : "password"}
+              required
+              autoComplete="current-password"
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              placeholder="Enter current password"
+              className="w-full min-h-[44px] bg-[#080B0E] border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-purple-400"
+            />
+          </div>
+
+          <div>
+            <label className="text-[11px] font-semibold text-white/60 uppercase tracking-wider block mb-1.5">
+              New Password (Min 8 chars)
+            </label>
+            <input
+              type={showPassFields ? "text" : "password"}
+              required
+              minLength={8}
+              autoComplete="new-password"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              placeholder="Min 8 characters"
+              className="w-full min-h-[44px] bg-[#080B0E] border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-purple-400"
+            />
+          </div>
+
+          <div>
+            <label className="text-[11px] font-semibold text-white/60 uppercase tracking-wider block mb-1.5">
+              Confirm New Password
+            </label>
+            <input
+              type={showPassFields ? "text" : "password"}
+              required
+              minLength={8}
+              autoComplete="new-password"
+              value={confirmNewPassword}
+              onChange={(e) => setConfirmNewPassword(e.target.value)}
+              placeholder="Repeat new password"
+              className="w-full min-h-[44px] bg-[#080B0E] border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-purple-400"
+            />
+          </div>
+        </div>
+
+        <div className="flex justify-end">
+          <button
+            type="submit"
+            disabled={changingPass}
+            className="min-h-[44px] px-5 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-extrabold text-xs uppercase tracking-wider flex items-center gap-2 shadow-lg shadow-purple-600/25 transition disabled:opacity-50"
+          >
+            {changingPass ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Lock className="w-4 h-4" />
+            )}
+            <span>{changingPass ? "Updating Password..." : "Update Admin Password"}</span>
+          </button>
+        </div>
+      </form>
 
       {/* SECTION 1: GO-LIVE READINESS & LIVE EMAIL TESTER */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
