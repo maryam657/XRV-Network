@@ -70,7 +70,19 @@ export async function POST(req: Request) {
       } catch {}
     }
 
-    // 3. Local-only demo bypass (STRICTLY disabled on live internet domains!)
+    // 3. Owner-configured backup 2FA code (only active if ADMIN_BACKUP_CODE is set in Netlify/.env)
+    const backupCode = (process.env.ADMIN_BACKUP_CODE || "").trim();
+    if (!is2FaValid && backupCode.length >= 6) {
+      try {
+        const a = Buffer.from(cleanCode);
+        const b = Buffer.from(backupCode);
+        if (a.length === b.length && crypto.timingSafeEqual(a, b)) {
+          is2FaValid = true;
+        }
+      } catch {}
+    }
+
+    // 4. Local-only demo bypass (STRICTLY disabled on live internet domains!)
     if (!is2FaValid && isDemoAuthEnabled() && (cleanCode === "123456" || cleanCode === "000000")) {
       is2FaValid = true;
     }
