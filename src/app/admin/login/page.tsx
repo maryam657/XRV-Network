@@ -29,6 +29,12 @@ export default function AdminLoginPage() {
   const [adminName, setAdminName] = useState("");
   const [adminRole, setAdminRole] = useState("");
   const [verificationChannel, setVerificationChannel] = useState<"TOTP" | "EMAIL_OTP">("TOTP");
+  const [emailStatus, setEmailStatus] = useState<{
+    sent: boolean;
+    provider: string;
+    isLive: boolean;
+    error?: string;
+  } | null>(null);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -64,6 +70,12 @@ export default function AdminLoginPage() {
       setAdminName(data.fullName || "Admin");
       setAdminRole(data.role || "ADMIN");
       setVerificationChannel(data.verificationChannel === "EMAIL_OTP" ? "EMAIL_OTP" : "TOTP");
+      setEmailStatus({
+        sent: Boolean(data.emailSent),
+        provider: String(data.emailProvider || "mock"),
+        isLive: Boolean(data.emailIsLive),
+        error: data.emailError,
+      });
       setStep(2);
     } catch {
       setError("Network error connecting to administrative security gateway.");
@@ -237,6 +249,33 @@ export default function AdminLoginPage() {
                   ? "Enter the 6-digit one-time verification code sent to your admin email address."
                   : "Enter the 6-digit code from your Google Authenticator / TOTP app."}
               </p>
+
+              {verificationChannel === "EMAIL_OTP" && emailStatus && (
+                <div
+                  className={`mt-2 p-3 rounded-xl text-[11px] leading-relaxed border ${
+                    emailStatus.sent && emailStatus.isLive
+                      ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
+                      : "bg-amber-500/10 border-amber-500/30 text-amber-200"
+                  }`}
+                >
+                  {emailStatus.sent && emailStatus.isLive ? (
+                    <span>
+                      ✅ 6-digit verification code sent to <strong>{email}</strong> via{" "}
+                      <strong>{emailStatus.provider.toUpperCase()}</strong>. Check Inbox & Spam.
+                    </span>
+                  ) : !emailStatus.isLive ? (
+                    <span>
+                      ⚠️ Email delivery is in <strong>{emailStatus.provider.toUpperCase()}</strong> mode (not live). Add{" "}
+                      <code>EMAIL_PROVIDER=smtp</code> + Gmail App Password (<code>SMTP_PASS</code>) in Netlify Keys and secrets and redeploy without cache.
+                    </span>
+                  ) : (
+                    <span>
+                      ❌ Could not send 2FA email via {emailStatus.provider.toUpperCase()}:{" "}
+                      <strong>{emailStatus.error || "Check SMTP_USER / SMTP_PASS in Netlify."}</strong>
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="flex gap-3">

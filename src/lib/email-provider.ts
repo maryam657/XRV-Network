@@ -51,7 +51,10 @@ export class SmtpEmailProvider implements EmailProvider {
     const secure =
       process.env.SMTP_SECURE === "true" || port === 465;
     const user = (process.env.SMTP_USER || "").trim();
-    const pass = (process.env.SMTP_PASS || "").trim();
+    const rawPass = (process.env.SMTP_PASS || "").trim();
+    const pass = host.toLowerCase().includes("gmail")
+      ? rawPass.replace(/\s+/g, "")
+      : rawPass;
 
     if (!host || !user || !pass) {
       return {

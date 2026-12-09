@@ -49,6 +49,8 @@ export async function POST(req: Request) {
     let emailOtpHash: string | undefined;
     let verificationChannel: "TOTP" | "EMAIL_OTP" = "TOTP";
     let emailSent = false;
+    let emailError: string | undefined;
+    const emailCfg = getEmailConfigStatus();
 
     if (!user.totpSecret || !user.isTotpEnabled) {
       verificationChannel = "EMAIL_OTP";
@@ -64,9 +66,13 @@ export async function POST(req: Request) {
         }),
       });
       emailSent = mailRes.ok;
+      if (!mailRes.ok) {
+        emailError = mailRes.error || "Email provider failed to send verification code.";
+        console.error("[ADMIN OTP EMAIL ERROR]", user.email, emailError);
+      }
 
       // Only log OTP in non-live localhost mock mode for local development
-      if (!getEmailConfigStatus().isLive && isDemoAuthEnabled()) {
+      if (!emailCfg.isLive && isDemoAuthEnabled()) {
         console.log(`[LOCAL ADMIN OTP] ${user.email} -> ${otpCode}`);
       }
     }
@@ -98,6 +104,9 @@ export async function POST(req: Request) {
       requires2FA: true,
       verificationChannel,
       emailSent,
+      emailError,
+      emailProvider: emailCfg.provider,
+      emailIsLive: emailCfg.isLive,
       ticket,
       role: user.role,
       fullName: user.fullName,
