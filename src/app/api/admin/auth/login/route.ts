@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
+import { cookies } from "next/headers";
 import crypto from "crypto";
 import { prisma } from "@/lib/prisma";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { isAdminRole } from "@/lib/rbac";
+import { createAdminSession } from "@/lib/admin-auth";
 import { logAdminAction } from "@/lib/audit";
-import { isDemoAuthEnabled } from "@/lib/auth";
+import { isDemoAuthEnabled, shouldUseSecureCookies } from "@/lib/auth";
 import {
   sendTransactionalEmail,
   renderAdminOtpEmailHtml,
@@ -13,6 +15,7 @@ import {
 } from "@/lib/email-provider";
 
 const JWT_SECRET = process.env.JWT_SECRET || "xrv-super-secret-jwt-key-2025-production";
+const ADMIN_TOKEN_COOKIE = "xrv_admin_token";
 
 export async function POST(req: Request) {
   try {
@@ -43,6 +46,51 @@ export async function POST(req: Request) {
         { error: "Invalid administrative credentials" },
         { status: 403 }
       );
+    }
+
+    // If ADMIN_REQUIRE_2FA is explicitly set to "false" (e.g. temporary sharing with password-only auth),
+    // verify password strictly and issue the AdminSession directly without the 2FA step.
+    const require2fa = (process.env.ADMIN_REQUIRE_2FA || "true").trim().toLowerCase() !== "false";
+    if (!require2fa) {
+      const ipAddress = req.headers.get("x-forwarded-for") || "127.0.0.1";
+      const userAgent = req.headers.get("user-agent") || "Admin Browser";
+
+      const { token, expiresAt, sessionId } = await createAdminSession(
+        user.id,
+        ipAddress,
+        userAgent
+      );
+
+      cookies().set({
+        name: ADMIN_TOKEN_COOKIE,
+        value: token,
+        httpOnly: true,
+        secure: shouldUseSecureCookies(req),
+        sameSite: "lax",
+        expires: expiresAt,
+        path: "/",
+      });
+
+      await logAdminAction({
+        adminId: user.id,
+        action: "ADMIN_LOGIN_SUCCESS",
+        targetResource: "ADMIN_SESSION",
+        targetId: sessionId,
+        reason: "Admin authenticated with live password (2FA temporarily disabled via ADMIN_REQUIRE_2FA=false)",
+        ipAddress,
+      });
+
+      return NextResponse.json({
+        success: true,
+        requires2FA: false,
+        admin: {
+          id: user.id,
+          email: user.email,
+          fullName: user.fullName,
+          role: user.role,
+          sessionId,
+        },
+      });
     }
 
     // If TOTP Authenticator is not enrolled yet, issue a one-time 6-digit Email OTP

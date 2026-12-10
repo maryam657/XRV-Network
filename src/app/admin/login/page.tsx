@@ -66,6 +66,11 @@ export default function AdminLoginPage() {
         return;
       }
 
+      if (data.requires2FA === false) {
+        window.location.href = "/admin";
+        return;
+      }
+
       setTicket(data.ticket);
       setAdminName(data.fullName || "Admin");
       setAdminRole(data.role || "ADMIN");
